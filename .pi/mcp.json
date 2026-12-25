@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "suivi": { "command": "python", "args": ["mcp_suivi.py"], "exposure": "direct",
+               "description": "Follow-up data after a hospital stay: facts, proofs, and propose an action (checked by the code)." },
+    "sources": { "command": "python", "args": ["mcp_server.py"], "exposure": "direct",
+                 "description": "Official French health sources: national numbers, places, medicine pages." }
+  }
+}

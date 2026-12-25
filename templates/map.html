@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% from "_art.html" import task_art, pill %}
+{#
+  "Around me": ONLY when the patient wants it.
+    1. He chooses what he looks for: lab, imaging, pharmacy, hospital.
+    2. He gives his position (the browser asks him) or a postal code.
+    3. The closest places, from OFFICIAL data: the FINESS file read LIVE on data.gouv.fr
+       through its official MCP server (mcp_datagouv.py), or the local FINESS file, or fictional demo places.
+  Sorted by distance only: the app never says "the best". The position is never saved.
+  Map: Leaflet (BSD licence) + OpenStreetMap tiles.
+#}
+{% block style %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<style>
+  main, .topbar { max-width: 760px; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  .choice { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 120px;
+            border-radius: 20px; background: var(--white); border: 2px solid var(--line); color: var(--ink);
+            text-decoration: none; font-weight: 700; font-size: 19px; }
+  .choice .ic { font-size: 40px; line-height: 1; display: flex; }
+  .choice:hover, .choice:focus-visible { border-color: var(--go); }
+  .picked { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; margin: 6px 0 12px; }
+  .picked .ic { font-size: 28px; }
+  .picked a { margin-left: auto; font-size: 15px; }
+  .where { display: flex; gap: 8px; flex-wrap: wrap; }
+  .where input { flex: 1 1 140px; }
+  .locate { width: 100%; margin-bottom: 10px; font-size: 18px; padding: 14px; }
+  .demo { background: #fff4d6; color: #6b4a00; border-radius: 12px; padding: 8px 12px; font-size: 14px; font-weight: 700; margin: 10px 0 0; }
+  #map { height: 320px; border-radius: 18px; margin: 14px 0; border: 1px solid var(--line); z-index: 0; }
+  .places { list-style: none; padding: 0; margin: 0; }
+  .place { display: flex; gap: 12px; align-items: center; background: var(--white); border: 2px solid var(--line);
+           border-radius: 16px; padding: 10px 12px; margin-bottom: 8px; }
+  .place.on { border-color: var(--go); }
+  .place .n { flex: 0 0 30px; height: 30px; border-radius: 999px; background: var(--go); color: var(--white);
+              display: flex; align-items: center; justify-content: center; font-weight: 700; }
+  .place .body { flex: 1; min-width: 0; }
+  .place .name { font-weight: 700; }
+  .place .addr { color: var(--muted); font-size: 14px; }
+  .place .km { color: var(--go); font-weight: 700; font-size: 14px; }
+  .place .btn { width: 46px; height: 46px; border-radius: 999px; background: var(--go-soft); display: flex;
+                align-items: center; justify-content: center; font-size: 20px; text-decoration: none; flex: 0 0 auto; }
+  .source { font-size: 13px; color: var(--muted); margin-top: 10px; }
+  .bad { background: var(--late-soft); color: var(--late); font-weight: 700; border-radius: 12px; padding: 10px 14px; }
+  .dl { background: var(--white); border-radius: 22px; padding: 18px; margin-top: 8px; }
+  .dl-title { font-weight: 800; font-size: 19px; margin-bottom: 6px; }
+  .dl button { width: 100%; }
+  .bar { height: 10px; background: var(--go-soft); border-radius: 99px; overflow: hidden; margin-top: 14px; }
+  .bar div { height: 100%; width: 3%; background: var(--mark); transition: width .5s; }
+  .locate:disabled { opacity: .7; }
+</style>
+{% endblock %}
+
+{% block topbar_left %}<a href="{{ url_for('patient_page', patient_id=patient.patient_id, lang=lang, today=today, tab='numbers') }}">← {{ t.tab_numbers }}</a>{% endblock %}
+
+{% block content %}
+  <h1>{{ m.title }}</h1>
+
+  {% if not kind %}
+    {# ---- 1. What are you looking for? ---- #}
+    <p class="muted">{{ m.choose_title }}</p>
+    <div class="choices">
+      {% for k, icon in kinds.items() %}
+        <a class="choice" href="{{ url_for('map_page', patient_id=patient.patient_id, lang=lang, today=today, kind=k) }}"><span class="ic">{% if k == "pharmacy" %}{{ pill("tablet", "coral", "map", 64) }}{% else %}{{ task_art({"lab": "blood", "imaging": "imaging", "hospital": "hospital"}[k], 64) }}{% endif %}</span>{{ m.choose[k] }}</a>
+      {% endfor %}
+    </div>
+
+  {% else %}
+    <div class="picked"><span class="ic">{% if kind == "pharmacy" %}{{ pill("tablet", "coral", "picked", 40) }}{% else %}{{ task_art({"lab": "blood", "imaging": "imaging", "hospital": "hospital"}[kind], 40) }}{% endif %}</span>{{ m.choose[kind] }}
+      <a href="{{ url_for('map_page', patient_id=patient.patient_id, lang=lang, today=today) }}">{{ m.change }}</a></div>
+
+    {% if not position %}
+      {# ---- 2. Where are you? ---- #}
+      <button type="button" class="locate" id="locate">📍 {{ m.use_location }}</button>
+      <form class="where" method="get">
+        <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <input name="where" value="{{ request.args.get('where', '') }}" placeholder="{{ m.postal_code }}" aria-label="{{ m.postal_code }}">
+        <button type="submit" class="quiet">{{ m.search }}</button>
+      </form>
+      <p class="bad" id="loc-msg" role="alert" style="margin-top:10px" {{ '' if position_error else 'hidden' }}>{{ m[position_error] if position_error else '' }}</p>
+      <p class="muted" style="font-size:14px;margin-top:8px">{{ m.privacy }} ·
+        <a href="{{ url_for('map_page', patient_id=patient.patient_id, lang=lang, today=today, kind=kind, demo=1) }}">{{ m.try_demo }}</a></p>
+
+    {% elif need_download %}
+      {# ---- The official places are not downloaded yet: one button, once ---- #}
+      <div class="dl">
+        <div class="dl-title">🏛️ {{ m.download_title }}</div>
+        <p>{{ m.download_text }}</p>
+        <button type="button" id="dl-button">{{ m.download_button }}</button>
+        <div class="bar" id="dl-bar" hidden><div id="dl-fill"></div></div>
+        <p class="muted" id="dl-step" aria-live="polite"></p>
+      </div>
+
+    {% else %}
+      {# ---- 3. The closest places ---- #}
+      {% if places.is_demo %}<p class="demo">{{ m.demo_banner }}</p>{% endif %}
+      <div id="map" role="img" aria-label="{{ m.title }}"></div>
+      <ul class="places">
+        {% for p in places.data %}
+          <li class="place" id="place-{{ loop.index0 }}">
+            <span class="n">{{ loop.index }}</span>
+            <span class="body"><span class="name">{{ p.name }}</span><br>
+              <span class="km">{{ '%.1f'|format(p.distance_km) }} {{ m.km }}</span> · <span class="addr">{{ p.address }}</span></span>
+            {% if p.tel %}<a class="btn" href="tel:{{ p.tel }}" aria-label="{{ m.call }} {{ p.phone }}">📞</a>{% endif %}
+            <a class="btn" href="{{ p.directions }}" target="_blank" rel="noopener" aria-label="{{ m.directions }}">🧭</a>
+          </li>
+        {% else %}
+          <li class="muted">{{ m.none }}</li>
+        {% endfor %}
+      </ul>
+      <p class="source">{{ m.closest_note }} {{ m.source.format(source=places.source or "—", date=places.data_date or places.retrieved_on) }}</p>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block bottom %}
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>
+"use strict";
+// "Use my position": the browser asks the patient. The position only goes in the page address (never saved).
+// If the browser refuses (or the computer has no location), we say it and we open the postal code box.
+const M = {{ m|tojson }};
+const locate = document.getElementById("locate");
+function noPosition(text) {
+  const msg = document.getElementById("loc-msg");
+  msg.textContent = text; msg.hidden = false;
+  locate.disabled = false; locate.textContent = "📍 " + M.use_location;
+  const box = document.querySelector(".where input[name=where]"); if (box) box.focus();
+}
+if (locate) locate.onclick = () => {
+  if (!navigator.geolocation) { noPosition(M.loc_failed); return; }
+  locate.disabled = true; locate.textContent = M.locating;
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const u = new URL(window.location.href);
+    u.searchParams.set("lat", pos.coords.latitude.toFixed(4)); u.searchParams.set("lon", pos.coords.longitude.toFixed(4));
+    u.searchParams.delete("where"); window.location.href = u.toString();
+  }, (error) => noPosition(error.code === 1 ? M.loc_denied : M.loc_failed),
+     { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+};
+
+// Download the official places (once). We follow the progress, then we reload the page.
+const dl = document.getElementById("dl-button");
+if (dl) {
+  const show = (s) => {
+    document.getElementById("dl-bar").hidden = false;
+    document.getElementById("dl-fill").style.width = (s.percent || 3) + "%";
+    document.getElementById("dl-step").textContent = s.state === "error" ? M.download_error.replace("{e}", s.error) : (M.steps[s.step] || "");
+    if (s.state === "done") window.location.reload();
+    else if (s.state === "working") setTimeout(() => fetch({{ url_for('places_status')|tojson }}).then((r) => r.json()).then(show), 800);
+    else dl.disabled = false;
+  };
+  dl.onclick = () => { dl.disabled = true; fetch({{ url_for('places_download')|tojson }}, { method: "POST" }).then((r) => r.json()).then(show); };
+}
+{% if position and places %}
+const ME = {{ position|tojson }};
+const PLACES = {{ places.data|tojson }};
+const map = L.map("map", { scrollWheelZoom: false }).setView([ME.lat, ME.lon], 14);
+// The background of the map: the OFFICIAL map of France (Plan IGN, Géoplateforme, free, no key).
+// If it does not load, we change to OpenStreetMap by ourselves.
+const IGN = "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2"
+          + "&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
+let errors = 0;
+const ign = L.tileLayer(IGN, { maxZoom: 19, attribution: "© IGN Plan IGN" }).addTo(map);
+ign.on("tileerror", () => {
+  if (++errors === 4) {                 // the IGN map does not answer: OpenStreetMap instead
+    map.removeLayer(ign);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  }
+});
+L.circleMarker([ME.lat, ME.lon], { radius: 9, weight: 3, color: "#142a4c", fillColor: "#ffe45c", fillOpacity: 1 }).addTo(map);
+const bounds = [[ME.lat, ME.lon]];
+PLACES.forEach((p, i) => {
+  const icon = L.divIcon({ className: "", html: `<div style="background:#142a4c;color:#fff;font:700 14px 'Atkinson Hyperlegible',sans-serif;width:28px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+  L.marker([p.lat, p.lon], { icon, title: p.name }).addTo(map).on("click", () => {
+    document.querySelectorAll(".place").forEach((x) => x.classList.remove("on"));
+    const card = document.getElementById("place-" + i); card.classList.add("on");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  bounds.push([p.lat, p.lon]);
+});
+if (bounds.length > 1) map.fitBounds(bounds, { padding: [30, 30] });
+{% endif %}
+</script>
+{% endblock %}

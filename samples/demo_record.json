@@ -1,0 +1,81 @@
+{
+  "patient": {
+    "last_name": "EXEMPLE",
+    "first_name": "Lucie",
+    "sex": "F"
+  },
+  "stay": {
+    "department": "Cardiologie",
+    "discharge_date": "2025-06-09",
+    "reason": "décompensation cardiaque.",
+    "hospital_phone": "01 99 00 12 34",
+    "doctor_name": "Dr Anne Fictive",
+    "other_doctors": [],
+    "family_doctor": "Dr Paul Modèle"
+  },
+  "medications": [
+    {
+      "name": "Furosémide",
+      "dosage": "40 mg le matin",
+      "category": "discharge"
+    },
+    {
+      "name": "Bisoprolol",
+      "dosage": "2,5 mg matin et soir",
+      "category": "discharge"
+    },
+    {
+      "name": "Atorvastatine",
+      "dosage": "40 mg le soir (nouveau)",
+      "category": "new"
+    },
+    {
+      "name": "Kardegic",
+      "dosage": "75 mg : 1 sachet le midi",
+      "category": "discharge"
+    }
+  ],
+  "tasks": [
+    {
+      "type": "test",
+      "description": "Prise de sang : créatinine et kaliémie",
+      "description_en": "Blood test: creatinine and potassium",
+      "due_date": "2025-06-19",
+      "due_text": "dans 10 jours",
+      "source_sentence": "Prise de sang (créatinine, kaliémie) dans 10 jours au laboratoire."
+    },
+    {
+      "type": "monitoring",
+      "description": "Se peser tous les matins",
+      "description_en": "Weigh yourself every morning",
+      "due_date": null,
+      "due_text": "tous les matins",
+      "source_sentence": "Surveillance du poids tous les matins."
+    },
+    {
+      "type": "appointment",
+      "description": "Consultation de cardiologie",
+      "description_en": "Cardiology appointment",
+      "due_date": "2025-07-09",
+      "due_text": "dans 1 mois",
+      "source_sentence": "Consultation de cardiologie dans 1 mois."
+    },
+    {
+      "type": "test",
+      "description": "Échographie cardiaque de contrôle",
+      "description_en": "Heart ultrasound check",
+      "due_date": "2025-09-07",
+      "due_text": "dans 3 mois",
+      "source_sentence": "Échographie cardiaque de contrôle dans 3 mois."
+    }
+  ],
+  "rejected": [
+    {
+      "type": "test",
+      "description": "Scanner du thorax",
+      "description_en": "Chest CT",
+      "due_text": "dans 2 mois",
+      "source_sentence": "Scanner thoracique dans deux mois pour suivi."
+    }
+  ]
+}

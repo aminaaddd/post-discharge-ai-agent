@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{# "See it on my document": the photo of the scanned report, with the sentence of one task highlighted. #}
+{% block style %}
+<style>
+  .paper { position: relative; border-radius: 14px; overflow: hidden; background: var(--white);
+           box-shadow: 0 1px 2px rgba(23,50,58,.08), 0 12px 32px rgba(23,50,58,.12); margin-top: 14px; }
+  .paper img { display: block; width: 100%; height: auto; }
+  .paper svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hl { fill: #7fe0b5; fill-opacity: .45; stroke: #1e6b55; stroke-width: 4; animation: pulse 1.4s ease-in-out 3; }
+  @keyframes pulse { 50% { fill-opacity: .12; } }
+  .task { background: var(--go-soft); border-radius: 12px; padding: 10px 14px; font-weight: 700; }
+</style>
+{% endblock %}
+
+{% block topbar_left %}<a href="{{ url_for('patient_page', patient_id=patient.patient_id, lang=lang, today=today) }}">← {{ s.back }}</a>{% endblock %}
+
+{% block content %}
+  <h1>{{ s.document_title }}</h1>
+  {% if task_name %}<p class="task">{{ task_name }}</p>{% endif %}
+  <p class="muted">{{ s.document_help }}</p>
+  <div class="paper" id="paper">
+    <img src="{{ photo_url }}" alt="{{ s.document_title }}">
+    <svg viewBox="0 0 {{ width }} {{ height }}" aria-hidden="true">
+      {% for b in boxes %}<rect class="hl" x="{{ b.x - 8 }}" y="{{ b.y - 6 }}" width="{{ b.w + 16 }}" height="{{ b.h + 12 }}" rx="6"/>{% endfor %}
+    </svg>
+  </div>
+{% endblock %}

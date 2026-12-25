@@ -1,0 +1,42 @@
+{
+  "_about": "National health and emergency numbers in France, shown in the 'Numbers' tab of the patient app. Checked on official sites in December 2026 (sources below). Check them again before any real use.",
+  "_sources": [
+    "https://www.service-public.gouv.fr/particuliers/actualites/A17758",
+    "https://www.service-public.gouv.fr/particuliers/vosdroits/F33954",
+    "https://www.sante.fr/node/3897869",
+    "https://www.3237.fr"
+  ],
+
+  "national": [
+    {
+      "number": "15",
+      "urgent": true,
+      "fr": {"name": "SAMU", "what": "Urgence médicale (malaise, douleur dans la poitrine...)"},
+      "en": {"name": "SAMU", "what": "Medical emergency (fainting, chest pain...)"}
+    },
+    {
+      "number": "112",
+      "urgent": true,
+      "fr": {"name": "Urgence européenne", "what": "Toutes les urgences, partout en Europe"},
+      "en": {"name": "European emergency", "what": "All emergencies, anywhere in Europe"}
+    },
+    {
+      "number": "114",
+      "urgent": true,
+      "fr": {"name": "Urgence par SMS", "what": "Si vous ne pouvez pas parler ou entendre"},
+      "en": {"name": "Emergency by text", "what": "If you cannot speak or hear"}
+    },
+    {
+      "number": "116 117",
+      "urgent": false,
+      "fr": {"name": "Médecin de garde", "what": "Le soir, le week-end et les jours fériés (sinon, le 15)"},
+      "en": {"name": "Doctor on call", "what": "Evenings, weekends and public holidays (otherwise, call 15)"}
+    },
+    {
+      "number": "3237",
+      "urgent": false,
+      "fr": {"name": "Pharmacie de garde", "what": "Trouver une pharmacie ouverte (appel payant) ou 3237.fr"},
+      "en": {"name": "Pharmacy on duty", "what": "Find an open pharmacy (paid call) or 3237.fr"}
+    }
+  ]
+}

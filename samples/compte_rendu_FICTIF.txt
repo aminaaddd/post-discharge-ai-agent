@@ -1,0 +1,29 @@
+CENTRE HOSPITALIER DÉMO - Service de Cardiologie
+Document FICTIF pour démonstration (aucun patient réel)
+
+COMPTE RENDU D'HOSPITALISATION
+
+Madame Lucie EXEMPLE, née le 12/03/1956
+Hospitalisée du 02/06/2025 au 09/06/2025.
+Médecin traitant : Dr Paul Modèle
+
+Motif d'hospitalisation : décompensation cardiaque.
+
+Évolution :
+Évolution favorable sous diurétiques. Perte de poids de 3 kg.
+
+Traitement de sortie :
+- Furosémide 40 mg le matin
+- Bisoprolol 2,5 mg matin et soir
+- Atorvastatine 40 mg le soir (nouveau)
+- Kardegic 75 mg : 1 sachet le midi
+
+Devenir :
+Prise de sang (créatinine, kaliémie) dans 10 jours au laboratoire.
+Surveillance du poids tous les matins.
+Consultation de cardiologie dans 1 mois.
+Échographie cardiaque de contrôle dans 3 mois.
+
+Secrétariat de cardiologie : 01 99 00 12 34
+
+Signataire : Dr Anne Fictive

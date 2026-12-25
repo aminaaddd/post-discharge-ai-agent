@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "_art.html" import task_art, art_kind %}
+{# =====================================================================
+   home.html : the welcome page.
+   On top, a short animation that shows the idea of the app in 3 seconds:
+   the paper report arrives, the highlighter marks the follow-up sentences,
+   and they become the tasks of the app. It plays ONCE (nothing moves after).
+   Then: "See the app" (demo patient, nothing to scan) or "Scan my report".
+   ===================================================================== #}
+{% block body_class %}hero{% endblock %}
+
+{% block style %}
+<style>
+  .intro { background: var(--night); color: #fff; padding: 12px 0 34px; box-shadow: 0 0 0 100vmax var(--night); clip-path: inset(0 -100vmax); }
+  .intro h1 { font-size: clamp(34px, 9.5vw, 46px); line-height: 1.05; letter-spacing: -0.025em; margin: 10px 0 12px; }
+  .intro .sub { color: rgba(255,255,255,.75); font-size: 18px; margin: 0 0 22px; }
+
+  /* The stage of the animation: the paper on the left, the tasks coming out on the right */
+  /* The paper stays "in the flow": the stage is always as tall as the paper, on every screen */
+  .stage { position: relative; margin: 0 -4px 28px; padding-top: 6px; }
+  .paper { position: relative; width: 58%; border-radius: 6px; background: #fff;
+           box-shadow: 0 22px 40px -18px rgba(0,0,0,.6); transform: rotate(-4deg); animation: drop .7s cubic-bezier(.2,.9,.3,1.2) both; }
+  .paper svg { display: block; width: 100%; height: auto; border-radius: 6px; }
+  .paper .hl { fill: var(--mark); mix-blend-mode: multiply; transform-box: fill-box; transform-origin: left center;
+               animation: sweep .45s ease-out both; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-40px) rotate(-12deg); } }
+  @keyframes sweep { from { transform: scaleX(0); } }
+
+  .cards { position: absolute; right: 0; top: 18px; width: 52%; display: flex; flex-direction: column; gap: 10px; }
+  .card { display: flex; align-items: center; gap: 10px; background: #fff; color: var(--ink); border-radius: 18px; padding: 8px 10px 8px 8px;
+          box-shadow: 0 14px 26px -14px rgba(0,0,0,.55); animation: pop .55s cubic-bezier(.2,.9,.3,1.25) both; }
+  .card .art { flex: 0 0 46px; }
+  .card .c-name { font-weight: 800; font-size: 14px; line-height: 1.2; }
+  .card .c-date { font-size: 13px; font-weight: 700; margin-top: 2px; }
+  .card .c-date mark { padding: 0 .3em; }
+  @keyframes pop { from { opacity: 0; transform: translateX(-60px) scale(.8); } }
+
+  .cta { display: flex; flex-direction: column; gap: 10px; }
+  .cta a { display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; font-weight: 800;
+           font-size: 19px; border-radius: 18px; padding: 16px; }
+  .cta .main { background: var(--mark); color: var(--night); }
+  .cta .second { color: #fff; border: 2px solid rgba(255,255,255,.35); }
+  .cta svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .patients { list-style: none; padding: 0; margin: 0; background: var(--white); border-radius: 20px; overflow: hidden; }
+  .patients li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  .patients li:first-child { border-top: none; }
+  .patients .who { flex: 1; min-width: 0; text-decoration: none; color: var(--ink); }
+  .patients .name { font-weight: 800; display: block; }
+  .patients .doc { font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap; background: var(--go-soft); border-radius: 99px; padding: 5px 12px; }
+  .team-link { display: block; margin-top: 18px; background: var(--night); color: #fff; text-decoration: none; font-weight: 800;
+               border-radius: 18px; padding: 15px 16px; }
+  details.demo { margin-top: 26px; color: var(--muted); }
+  details.demo summary { cursor: pointer; font-weight: 700; }
+  .demo form { display: flex; gap: 12px; align-items: end; }
+  .demo form div { flex: 1; }
+</style>
+{% endblock %}
+
+{% block content %}
+  <section class="intro">
+    <h1>{{ t.intro_title }}</h1>
+    <p class="sub">{{ t.intro_sub }}</p>
+
+    {% if intro %}
+    <div class="stage" aria-hidden="true">
+      <div class="paper">
+        <svg viewBox="0 0 {{ intro.width }} {{ intro.height }}">
+          <image href="{{ intro.photo_url }}" width="{{ intro.width }}" height="{{ intro.height }}"/>
+          {% for m in intro.marks %}
+            <rect class="hl" x="{{ m.x }}" y="{{ m.y }}" width="{{ m.w }}" height="{{ m.h }}" rx="6"
+                  style="animation-delay: {{ 0.8 + loop.index0 * 0.35 }}s"/>
+          {% endfor %}
+        </svg>
+      </div>
+      <div class="cards">
+        {% for c in intro.cards %}
+          <div class="card" style="animation-delay: {{ 1.1 + loop.index0 * 0.4 }}s">
+            {{ task_art(art_kind(c.name), 46) }}
+            <div><div class="c-name">{{ c.name }}</div><div class="c-date"><mark>{{ c.day }} {{ c.month }}</mark></div></div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="cta">
+      {% if demo %}
+        <a class="main" href="{{ url_for('patient_page', patient_id=demo.patient_id, lang=lang, today=today) }}">{{ t.see_app }} →</a>
+      {% endif %}
+      <a class="second" href="{{ url_for('scan_page', lang=lang, today=today) }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4M12 10v7M9 14l3 3 3-3"/></svg>
+        {{ t.scan_home_button }}
+      </a>
+    </div>
+  </section>
+
+  <h2>{{ t.all_patients }}</h2>
+  <ul class="patients">
+    {% for p in patients %}
+      <li>
+        <a class="who" href="{{ url_for('patient_page', patient_id=p.patient_id, lang=lang, today=today) }}">
+          <span class="name">{{ p.first_name }} {{ p.last_name }}</span>
+          <span class="muted">{{ p.discharged }}</span>
+        </a>
+        <a class="doc" href="{{ url_for('doctor_page', patient_id=p.patient_id, lang=lang, today=today) }}">{{ t.doctor_view }}</a>
+      </li>
+    {% endfor %}
+  </ul>
+  <p class="muted" style="margin-top:10px">{{ t.demo_note }}</p>
+  <a class="team-link" href="{{ url_for('agent_page', lang=lang, today=today) }}">🧭 {{ t.agent_round.link }} →</a>
+
+
+{% endblock %}

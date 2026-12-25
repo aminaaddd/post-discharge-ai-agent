@@ -1,0 +1,920 @@
+{% extends "base.html" %}
+{% from "_art.html" import task_art, art_kind, pill %}
+
+{# ---------- Small drawings (icons) for the forms of medicines ---------- #}
+{% macro medicine_icon(form) -%}
+<svg viewBox="0 0 24 24" aria-hidden="true">
+  {% if form == "capsule" %}<rect x="3" y="8" width="18" height="8" rx="4"/><path d="M12 8v8"/>
+  {% elif form == "patch" %}<rect x="4" y="4" width="16" height="16" rx="4"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.5"/>
+  {% elif form == "sachet" %}<path d="M5 7l2-2 2 2 2-2 2 2 2-2 2 2 2-2v14H5z"/>
+  {% elif form == "injection" %}<path d="M17 3l4 4M15 5l4 4M13.5 6.5l4 4-8 8H6v-3.5zM6 18l-3 3"/>
+  {% elif form == "drops" %}<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>
+  {% elif form == "syrup" %}<path d="M9 3h6v3l2 3v12H7V9l2-3z"/><path d="M7 13h10"/>
+  {% elif form == "inhaler" %}<path d="M9 3h5v9l4 2v7H9z"/>
+  {% else %}<circle cx="8" cy="15" r="5"/><path d="M4.5 15h7"/><circle cx="17.5" cy="7.5" r="3.5"/>{% endif %}
+</svg>
+{%- endmacro %}
+
+{# ---------- "Add the result" on a test: the file is sent as soon as it is chosen ---------- #}
+{% macro result_form(task) -%}
+  {% if task.can_add_result %}
+  <form class="result" method="post" enctype="multipart/form-data"
+        action="{{ url_for('add_result', patient_id=patient.patient_id, task_id=task.task_id, lang=lang, today=today) }}">
+    <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+    <label class="result-button">
+      {{ t.add_result }}
+      <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.dcm,application/pdf,image/*" onchange="this.form.submit()">
+    </label>
+    <noscript><button type="submit" class="quiet">OK</button></noscript>
+    {% if task.documents_sent %}<span class="result-hint">✓ {{ t.documents_sent.format(n=task.documents_sent) }}</span>{% endif %}
+  </form>
+  {% endif %}
+{%- endmacro %}
+
+
+{% block style %}
+<style>
+  .help { font-size: 17px; color: var(--muted); margin: 0 0 12px; }
+  .ok { background: var(--go-soft); color: var(--go); font-weight: 700; border-radius: 12px; padding: 12px 16px; margin: 12px 0; }
+  .bad { background: var(--late-soft); color: var(--late); font-weight: 700; border-radius: 12px; padding: 12px 16px; margin: 12px 0; }
+  .when { color: var(--muted); }
+  .late-text { color: var(--late); font-weight: 700; }
+  .kind { font-size: 14px; color: var(--muted); }
+  .item-title { font-weight: 700; font-size: 18px; line-height: 1.3; }
+
+  /* ---------- Today: 3 short rows ---------- */
+  .today { list-style: none; padding: 0; margin: 0; background: var(--white); border-radius: 16px;
+           border: 1px solid var(--line); overflow: hidden; }
+  .today > li { border-top: 1px solid var(--line); }
+  .today > li:first-child { border-top: none; }
+  .today summary, .today .line { display: flex; align-items: center; gap: 12px; padding: 14px 16px; list-style: none; cursor: pointer; }
+  .today summary::-webkit-details-marker { display: none; }
+  .today .line { cursor: default; flex-wrap: wrap; }
+  .dot { flex: 0 0 34px; height: 34px; border-radius: 999px; background: var(--paper);
+         display: flex; align-items: center; justify-content: center; }
+  .dot svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .is-done .dot { background: var(--go-soft); } .is-done .dot svg { stroke: var(--go); }
+  .today .label-text { flex: 1; font-weight: 700; }
+  .pill { font-size: 15px; font-weight: 700; color: var(--go); border: 2px solid var(--go); border-radius: 999px; padding: 3px 14px; }
+  .value { font-weight: 700; color: var(--go); }
+  .today form.inline { display: flex; gap: 8px; align-items: end; padding: 0 16px 16px 62px; }
+  .today form.inline .field { flex: 1; min-width: 0; }
+  .today form.inline label { margin: 0 0 4px; font-size: 14px; color: var(--muted); }
+  .feel { display: flex; gap: 8px; width: 100%; padding-left: 46px; }
+  .feel button { flex: 1; background: var(--white); color: var(--ink); border: 2px solid var(--line); border-radius: 999px; padding: 8px 6px; font-size: 16px; }
+  .feel button.chosen { border-color: var(--go); background: var(--go-soft); color: var(--go); }
+
+  /* ---------- Appointments and tests: one line each, a small date on the left ---------- */
+  .plan { list-style: none; padding: 0; margin: 0; }
+  .plan > li { display: flex; gap: 14px; align-items: flex-start; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .plan > li:first-child { border-top: 1px solid var(--line); }
+  .mini-leaf { flex: 0 0 52px; text-align: center; border: 2px solid var(--go); border-radius: 10px; overflow: hidden; background: var(--white); }
+  .mini-leaf .m { background: var(--go); color: var(--white); font-size: 11px; font-weight: 700; padding: 2px 0; }
+  .mini-leaf .d { font-size: 22px; font-weight: 700; line-height: 1.3; }
+  .mini-leaf.late { border-color: var(--late); } .mini-leaf.late .m { background: var(--late); }
+  .mini-leaf.nodate { border-color: var(--line); } .mini-leaf.nodate .m { background: var(--line); }
+  .mini-leaf.nodate .d { color: var(--muted); }
+  .plan-body { flex: 1; min-width: 0; }
+  .clarify-text { color: #8a5300; font-style: italic; }
+  .instruction { background: var(--go-soft); border-radius: 10px; padding: 6px 10px; margin-top: 6px; font-size: 16px; }
+  .plan form.done-form button { padding: 8px 14px; font-size: 16px; }
+
+  /* ---------- "Add the result" (only on the tests asked in the report) ---------- */
+  .result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+  .result-button { margin: 0; font-size: 15px; font-weight: 700; color: var(--go); border: 2px dashed var(--go);
+                   border-radius: 10px; padding: 5px 12px; cursor: pointer; background: var(--white); }
+  .result-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .result-button:focus-within { outline: 3px solid var(--go); outline-offset: 2px; }
+  .result-hint { font-size: 14px; color: var(--muted); }
+
+  /* ---------- Already done (folded) ---------- */
+  details.done-box { margin-top: 20px; }
+  details.done-box summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+  .done-list { list-style: none; padding: 0; margin: 8px 0 0; }
+  .done-list li { padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+  .done-list li::before { content: "✓ "; color: var(--go); font-weight: 700; }
+
+  /* ---------- Calendar ---------- */
+  .cal-head { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 12px; }
+  .cal-head h2 { margin: 0; text-transform: capitalize; }
+  .cal-nav { text-decoration: none; font-size: 26px; font-weight: 700; color: var(--go); width: 44px; height: 44px;
+             display: flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--white); border: 2px solid var(--line); }
+  .cal { width: 100%; border-collapse: separate; border-spacing: 4px; table-layout: fixed; }
+  .cal th { font-size: 14px; color: var(--muted); font-weight: 700; padding-bottom: 2px; }
+  .cal td { height: 46px; text-align: center; border-radius: 10px; background: var(--white); font-size: 17px; }
+  .cal td.empty { background: transparent; }
+  .cal td.task { background: var(--go); color: var(--white); font-weight: 700; }
+  .cal td.today { outline: 3px solid var(--ink); outline-offset: -3px; }
+  .list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+  .list > li { border-bottom: 1px solid var(--line); padding: 14px 0; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .chip-done { color: var(--go); font-weight: 700; font-size: 15px; white-space: nowrap; }
+  .add-cal { display: block; text-align: center; text-decoration: none; background: var(--go); color: var(--white);
+             font-weight: 700; border-radius: 12px; padding: 14px; margin-top: 20px; }
+
+  /* ---------- Messages: a real chat ---------- */
+  .chat-head { display: flex; align-items: center; gap: 12px; padding: 12px 0 14px; border-bottom: 1px solid var(--line); }
+  .avatar { flex: 0 0 46px; height: 46px; border-radius: 999px; background: var(--go); color: var(--white);
+            display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; }
+  .chat-name { font-weight: 700; font-size: 19px; }
+  .chat { display: flex; flex-direction: column; gap: 6px; padding: 16px 0 24px; }
+  .day-sep { align-self: center; font-size: 13px; color: var(--muted); background: var(--white); border-radius: 999px;
+             padding: 2px 12px; margin: 10px 0 4px; }
+  .bubble { max-width: 80%; padding: 9px 14px; border-radius: 18px; line-height: 1.4; white-space: pre-wrap; word-wrap: break-word; }
+  .bubble.patient { align-self: flex-end; background: var(--go); color: var(--white); border-bottom-right-radius: 6px; }
+  .bubble.doctor { align-self: flex-start; background: var(--white); border-bottom-left-radius: 6px; box-shadow: 0 1px 1px rgba(23, 50, 58, 0.08); }
+  .chat-empty { text-align: center; color: var(--muted); margin-top: 32px; }
+  .bubble.assistant { align-self: flex-start; background: var(--go-soft); border-bottom-left-radius: 6px; }
+  .bubble .who { font-size: 13px; font-weight: 700; color: var(--go); margin-bottom: 2px; }
+  .composer { position: fixed; left: 0; right: 0; bottom: 62px; background: var(--paper); border-top: 1px solid var(--line); }
+  .composer form { max-width: 560px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 8px; align-items: flex-end; }
+  .composer textarea { flex: 1; resize: none; border-radius: 22px; padding: 10px 16px; }
+  .composer button { border-radius: 999px; padding: 11px 18px; }
+
+  /* ---------- Read aloud, tiles, close person ---------- */
+  .hello-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .listen { background: var(--white); color: var(--go); border: 2px solid var(--go); border-radius: 999px; padding: 7px 14px; font-size: 16px; }
+  .listen.on { background: var(--go); color: var(--white); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 6px; }
+  .tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 104px;
+          border-radius: 18px; background: var(--white); border: 2px solid var(--line); color: var(--ink); text-decoration: none;
+          font-weight: 700; font-size: 18px; padding: 12px; }
+  .tile .ic { font-size: 34px; line-height: 1; }
+  .tile.sos { border-color: var(--late); color: var(--late); background: var(--late-soft); }
+  .contact { display: flex; align-items: center; gap: 12px; background: var(--white); border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; }
+  .contact .c-name { flex: 1; font-weight: 700; }
+  .c-btn { width: 48px; height: 48px; border-radius: 999px; background: var(--go-soft); display: flex; align-items: center; justify-content: center;
+           font-size: 22px; text-decoration: none; }
+  .contact-form { display: flex; gap: 8px; flex-wrap: wrap; }
+  .contact-form input { flex: 1 1 150px; }
+  details.edit summary { color: var(--go); font-weight: 700; cursor: pointer; margin: 8px 0; font-size: 15px; }
+  .chat-note { text-align: center; font-size: 14px; color: var(--muted); margin: 6px 0 0; }
+  .bubble.patient.urgent { background: var(--late); }
+  .help-btn { margin-left: auto; background: var(--white); color: var(--late); border: 2px solid var(--late); border-radius: 999px;
+              padding: 7px 14px; font-size: 15px; }
+  .help-btn.wide { display: block; width: 100%; margin: 6px 0 8px; padding: 12px; font-size: 17px; }
+
+  /* ---------- Urgent help (a sheet that opens over the page) ---------- */
+  dialog.help { border: none; border-radius: 22px 22px 0 0; padding: 0; width: 100%; max-width: 560px; margin: auto auto 0;
+                max-height: 92vh; color: var(--ink); background: var(--paper); }
+  dialog.help::backdrop { background: rgba(15, 35, 41, 0.55); }
+  .help-in { padding: 18px 18px 26px; }
+  .help-head { display: flex; justify-content: space-between; align-items: center; }
+  .help-head h2 { margin: 0; }
+  .h-card { background: var(--white); border: 2px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-top: 10px; }
+  .h-card.vital { border-color: var(--late); background: var(--late-soft); }
+  .h-card .h-title { font-weight: 700; font-size: 18px; }
+  .h-card .h-text { font-size: 15px; color: var(--muted); }
+  .h-card.vital .h-text { color: var(--ink); }
+  .h-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .h-call { flex: 1; text-align: center; text-decoration: none; font-weight: 700; font-size: 20px; border-radius: 12px; padding: 10px 12px;
+            background: var(--go); color: var(--white); white-space: nowrap; }
+  .vital .h-call { background: var(--late); font-size: 24px; }
+  .h-call small { display: block; font-size: 13px; font-weight: 400; }
+  .h-call.light { background: var(--white); color: var(--go); border: 2px solid var(--go); font-size: 18px; }
+  .h-col { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .h-reason { background: var(--white); color: var(--late); border: 2px solid var(--late); text-align: left; font-size: 16px; }
+  .h-sources { font-size: 13px; color: var(--muted); margin-top: 14px; }
+  #fd-result { font-size: 15px; margin-top: 8px; }
+  #fd-button { white-space: normal; text-align: left; }
+
+  /* ---------- Links on a task: the map, the document ---------- */
+  .task-links { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 6px; font-size: 15px; }
+  .task-links a { font-weight: 700; text-decoration: none; }
+
+  /* ---------- Medicines ---------- */
+  .med { display: flex; gap: 14px; align-items: flex-start; background: var(--white); border-radius: 16px;
+         border: 2px solid var(--line); padding: 14px; margin-bottom: 10px; }
+  .med-icon { flex: 0 0 52px; height: 52px; border-radius: 14px; background: var(--go-soft); display: flex; align-items: center; justify-content: center; }
+  .med-icon svg { width: 30px; height: 30px; fill: none; stroke: var(--go); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .med-body { flex: 1; min-width: 0; }
+  .med-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .tag { font-size: 14px; font-weight: 700; border-radius: 999px; padding: 2px 10px; white-space: nowrap; background: var(--paper); color: var(--muted); }
+  .tag.important { background: var(--go-soft); color: var(--go); }
+  .times { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .time { font-size: 14px; font-weight: 700; border: 2px solid var(--line); border-radius: 8px; padding: 2px 8px; }
+
+  /* ---------- Numbers ---------- */
+  .call { display: flex; gap: 14px; align-items: center; text-decoration: none; color: var(--ink);
+          background: var(--white); border: 2px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+  .call .num { flex: 0 0 92px; text-align: center; font-size: 20px; font-weight: 700; white-space: nowrap;
+               color: var(--go); background: var(--go-soft); border-radius: 12px; padding: 8px 10px; }
+  .call.urgent .num { color: var(--late); background: var(--late-soft); }
+  .call .name { font-weight: 700; font-size: 18px; }
+  .call .what { color: var(--muted); font-size: 15px; }
+  .doctors { list-style: none; padding: 0; margin: 0 0 8px; }
+  .doctors li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+  .doctors .avatar { flex-basis: 38px; height: 38px; font-size: 14px; }
+  .doctors .avatar.other { background: var(--paper); color: var(--muted); }
+
+  /* ================= "My journey" band (top of To do) ================= */
+  .journey { background: var(--night); color: #fff; padding: 14px 0 96px;
+             box-shadow: 0 0 0 100vmax var(--night); clip-path: inset(0 -100vmax); }
+  .j-hello { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; }
+  .listen { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.1); color: #fff;
+            border: 2px solid rgba(255,255,255,.28); border-radius: 999px; padding: 7px 15px 7px 11px; font-size: 16px; }
+  .listen svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .listen.on { background: var(--mark); color: var(--night); border-color: var(--mark); }
+  .j-day { font-size: clamp(64px, 19vw, 96px); font-weight: 800; line-height: .95; letter-spacing: -0.035em; margin-top: 18px; }
+  .j-since { font-size: 18px; color: rgba(255,255,255,.72); margin-top: 6px; }
+
+  /* the line of the follow-up: discharge on the left, last task on the right */
+  .thread { position: relative; height: 54px; margin: 22px 6px 0; }
+  .rail { position: absolute; left: 0; right: 0; top: 26px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.18); }
+  .rail-past { height: 100%; border-radius: 4px; background: rgba(255,255,255,.75); }
+  .tdot { position: absolute; top: 20px; width: 16px; height: 16px; margin-left: -8px; border-radius: 99px;
+          background: var(--night); border: 3px solid rgba(255,255,255,.75); }
+  .tdot.start { background: #fff; border-color: #fff; }
+  .tdot.done { background: #fff; border-color: #fff; }
+  .tdot.late { border-color: #ff8a80; background: #ff8a80; }
+  .tdot.is-next { width: 22px; height: 22px; margin-left: -11px; top: 17px; border-color: var(--mark); background: var(--mark);
+                  box-shadow: 0 0 0 6px rgba(255,228,92,.25); }
+  .tnow { position: absolute; top: 0; bottom: 0; width: 0; }
+  .tnow::after { content: ""; position: absolute; left: -1.5px; top: 14px; height: 28px; width: 3px; border-radius: 3px; background: var(--mark); }
+  .tnow i { position: absolute; bottom: 38px; left: 0; transform: translateX(-50%); font-style: normal; font-size: 13px; font-weight: 700;
+            background: var(--mark); color: var(--night); border-radius: 6px; padding: 1px 8px; white-space: nowrap; }
+  .t-ends { display: flex; justify-content: space-between; font-size: 14px; color: rgba(255,255,255,.6); margin-top: 2px; }
+
+  /* ================= The next step: a big card over the band ================= */
+  .next { position: relative; margin-top: -60px; background: var(--white); border-radius: 24px; padding: 18px 18px 16px;
+          box-shadow: 0 14px 34px -18px rgba(20,42,76,.45); }
+  .next-label { font-size: 15px; font-weight: 700; color: var(--muted); }
+  .next-row { display: flex; gap: 14px; align-items: flex-start; }
+  .next-main { flex: 1; min-width: 0; }
+  .next .kind { margin-top: 10px; }
+  .next-name { font-size: 25px; line-height: 1.2; margin: 2px 0 8px; font-weight: 800; letter-spacing: -0.01em; }
+  .next-date { font-size: 20px; font-weight: 700; }
+  .count { flex: 0 0 84px; height: 84px; border-radius: 22px; background: var(--mark); color: var(--night);
+           display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 8px; }
+  .count b { font-size: 36px; line-height: 1; font-weight: 800; }
+  .count span { font-size: 14px; font-weight: 700; }
+  .next.late .count { background: var(--late); color: #fff; }
+  .next .done-form { margin-top: 14px; }
+  .next .done-form button { width: 100%; background: var(--night); color: #fff; border: none; padding: 13px; font-size: 18px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; }
+  .actions:empty { display: none; }
+  .actions .result { margin: 0; }
+  .doc-link { font-size: 15px; font-weight: 700; text-decoration: none; }
+
+  /* ================= The other steps, on a vertical line ================= */
+  .steps { list-style: none; padding: 0; margin: 0; position: relative; }
+  .steps::before { content: ""; position: absolute; left: 27px; top: 22px; bottom: 22px; width: 3px; border-radius: 3px; background: var(--line); }
+  .step { position: relative; display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; }
+  .s-date { position: relative; flex: 0 0 56px; height: 56px; border-radius: 99px; background: var(--white); border: 3px solid var(--line);
+            display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+            color: var(--muted); line-height: 1.05; }
+  .s-date b { font-size: 21px; color: var(--ink); font-weight: 800; }
+  .step.late .s-date { border-color: var(--late); } .step.late .s-date b { color: var(--late); }
+  .s-body { flex: 1; min-width: 0; padding-top: 2px; }
+  .step .done-form button { padding: 7px 12px; font-size: 15px; }
+
+  /* ================= Menu at the bottom: a floating bar ================= */
+  .tabs { position: fixed; left: 10px; right: 10px; bottom: 10px; max-width: 560px; margin: 0 auto; background: var(--night);
+          border-radius: 24px; display: flex; padding: 6px; box-shadow: 0 10px 30px -12px rgba(20,42,76,.6); }
+  .tabs a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 2px 6px;
+            text-decoration: none; color: rgba(255,255,255,.7); font-size: 12.5px; border-radius: 18px; }
+  .tabs a.active { background: var(--mark); color: var(--night); font-weight: 700; }
+  .tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .tabs .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--late); color: #fff;
+                 font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; margin-left: 2px; }
+  .tabs a.active .badge { background: var(--night); color: var(--mark); }
+
+  /* ================= Small changes for the new style ================= */
+  .today { border-radius: 20px; border: none; box-shadow: 0 1px 0 var(--line); }
+  .pill { border-color: var(--night); color: var(--night); }
+  .ok { background: var(--mark); color: var(--night); }
+  .cal td.task { background: var(--night); }
+  .cal td.today { outline: none; background: var(--mark); color: var(--night); font-weight: 800; }
+  .cal td.task.today { box-shadow: inset 0 0 0 4px var(--night); }
+  .tag.important { background: var(--mark); color: var(--night); }
+  .med, .call, .contact, .h-card { border-width: 1px; }
+  .med-icon { background: var(--go-soft); }
+  .tile { border-width: 1px; border-radius: 22px; }
+  .tile.sos { border-width: 2px; }
+  .sos-big { width: 100%; background: var(--late); color: #fff; font-size: 21px; font-weight: 800; padding: 16px; border-radius: 20px; margin: 4px 0 6px; }
+  .h-card.vital { border-width: 2px; }
+  .avatar { background: var(--night); }
+  .result-button { border-color: var(--night); color: var(--night); }
+
+  /* ================= Drawings ================= */
+  .next-art { position: absolute; right: 18px; top: -38px; filter: drop-shadow(0 8px 14px rgba(20,42,76,.25)); }
+  .next-art .art circle:first-child { fill: #fff; }
+  .s-head { display: flex; gap: 10px; align-items: center; }
+  .s-head .art { flex: 0 0 44px; }
+
+  /* ================= The pill box ================= */
+  .pillbox { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 8px; background: var(--night);
+             padding: 10px; border-radius: 26px; margin: 8px 0 8px; }
+  .box { display: flex; flex-direction: column; align-items: stretch; padding: 0; border-radius: 18px; overflow: hidden;
+         background: #24406b; color: #fff; font-weight: 700; white-space: normal; transition: transform .15s; }
+  .box:active { transform: scale(.97); }
+  .box .lid { font-size: 14px; padding: 8px 4px; background: rgba(255,255,255,.12); text-align: center; }
+  .box .inside { min-height: 96px; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 0 2px; padding: 8px 4px;
+                 background: linear-gradient(180deg, #e8eef8, #fff); }
+  .box .taken { display: none; font-size: 14px; padding: 6px 0; text-align: center; }
+  .box.is-taken .inside { opacity: .35; }
+  .box.is-taken .lid { background: var(--mark); color: var(--night); }
+  .box.is-taken .taken { display: block; background: var(--mark); color: var(--night); }
+  .pill-note { font-size: 13px; color: var(--muted); text-align: center; margin-bottom: 18px; }
+
+  /* ================= Medicine cards ================= */
+  .med2 { display: flex; gap: 14px; align-items: flex-start; background: var(--white); border-radius: 22px; padding: 14px; margin-bottom: 10px; }
+  .med2.stopped { opacity: .55; }
+  .med-art { flex: 0 0 76px; height: 76px; border-radius: 20px; display: flex; align-items: center; justify-content: center; }
+  .c-blue { background: #e4ecff; } .c-coral { background: #ffe9e6; } .c-mint { background: #e0f6ef; }
+  .c-lilac { background: #efe8ff; } .c-orange { background: #fff1db; } .c-white { background: #eef1f6; }
+  .new-mark { font-size: 14px; font-weight: 800; white-space: nowrap; }
+  .leaflet { display: inline-block; margin-top: 8px; font-size: 14px; font-weight: 700; text-decoration: none; }
+  .how-link { display: inline-block; margin-top: 18px; color: #fff; text-decoration: none; font-weight: 700; font-size: 15px;
+              background: rgba(255,255,255,.1); border-radius: 99px; padding: 6px 14px; }
+  .box-photo { width: 76px; height: 76px; object-fit: cover; border-radius: 20px; }
+  .mini-photo { width: 34px; height: 34px; object-fit: cover; border-radius: 10px; margin: 0 2px; border: 2px solid #fff; box-shadow: 0 2px 5px rgba(20,42,76,.2); }
+  .med-links { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; }
+  .med-links form { margin: 0; }
+  .med-links .leaflet { margin-top: 0; }
+  .box-btn { margin: 0; font-size: 14px; font-weight: 700; cursor: pointer; background: var(--go-soft); border-radius: 99px; padding: 4px 12px; }
+  .box-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .box-btn:focus-within { outline: 3px solid #2f6fe0; }
+  /* ================= Around me: the map in the app ================= */
+  .near { background: var(--white); border-radius: 22px; padding: 12px; margin-bottom: 18px; }
+  .near-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .near-kind { display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--paper); color: var(--ink);
+               border: 2px solid transparent; border-radius: 16px; padding: 8px 2px; font-size: 13px; font-weight: 700; white-space: normal; }
+  .near-kind[aria-pressed="true"] { border-color: var(--night); background: var(--mark); }
+  .near-where { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  #near-locate { flex: 1 1 100%; }
+  .near-form { display: flex; gap: 8px; flex: 1 1 100%; margin: 0; }
+  .near-form input { flex: 1; min-width: 0; }
+  .gmap { border-radius: 16px; overflow: hidden; background: #e6ebf2; }
+  #nearmap { display: block; width: 100%; height: 300px; border: 0; }
+  .near-list li.on { background: #fffbe0; border-radius: 12px; }
+  .near-list li.on .n { background: var(--mark); color: var(--night); }
+  .near-msg { font-size: 15px; color: var(--muted); margin: 8px 2px; }
+  .near-msg.bad { color: var(--late); font-weight: 700; }
+  .near-dl .bar { height: 10px; background: var(--go-soft); border-radius: 99px; overflow: hidden; margin-top: 10px; }
+  .near-dl .bar div { height: 100%; width: 3%; background: var(--mark); transition: width .5s; }
+  .near-dl button { width: 100%; }
+  .near-list { list-style: none; padding: 0; margin: 0; }
+  .near-list li { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--line); cursor: pointer; }
+  .near-list .n, .pin { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 99px; background: var(--night); color: #fff;
+                        display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }
+  .pin { border: 2px solid #fff; box-shadow: 0 2px 6px rgba(20,42,76,.4); }
+  .near-list .b { flex: 1; min-width: 0; line-height: 1.3; }
+  .near-list .k { font-size: 14px; color: var(--muted); }
+  .near-list .btn { flex: 0 0 42px; height: 42px; border-radius: 99px; background: var(--go-soft); display: flex; align-items: center;
+                    justify-content: center; text-decoration: none; font-size: 19px; }
+  .near-source, .near-privacy { font-size: 12px; color: var(--muted); margin: 6px 2px 0; }
+</style>
+{% endblock %}
+
+{% macro contact_form() %}
+  <form class="contact-form" method="post" action="{{ url_for('save_contact', patient_id=patient.patient_id) }}">
+    <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+    <input name="contact_name" placeholder="{{ t.contact.name }}" value="{{ patient.contact_name or '' }}" aria-label="{{ t.contact.name }}">
+    <input name="contact_phone" type="tel" placeholder="06 00 00 00 00" value="{{ patient.contact_phone or '' }}" aria-label="{{ t.contact.phone }}">
+    <button type="submit">{{ t.save }}</button>
+  </form>
+{% endmacro %}
+
+{% block body_class %}{{ 'hero' if tab == 'todo' and journey }}{% endblock %}
+{% block topbar_left %}<a href="{{ url_for('home', lang=lang, today=today) }}">← {{ t.back }}</a>{% endblock %}
+
+{% macro done_button(task) -%}
+  {% if not task.to_clarify and task.kind in ("action", "result") %}
+  <form class="done-form" method="post" action="{{ url_for('task_done', patient_id=patient.patient_id, task_id=task.task_id) }}">
+    <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+    <button type="submit" class="quiet">✓ {{ t.done_button }}</button>
+  </form>
+  {% endif %}
+{%- endmacro %}
+
+{% macro task_extras(task) -%}
+  {% if task.instructions %}<div class="instruction"><strong>{{ t.doctor_says }}</strong> {{ task.instructions }}</div>{% endif %}
+  <div class="actions">
+    {% if not task.to_clarify and task.kind not in ("weight", "blood_pressure", "general", "symptoms") %}{{ result_form(task) }}{% endif %}
+  </div>
+{%- endmacro %}
+
+{% block content %}
+  {# ======================= TAB 1: TO DO ======================= #}
+  {% if tab == "todo" %}
+    {% set next = journey.next if journey else None %}
+
+    {% if journey %}
+    <!-- ===== "My journey": the day number and the line from the discharge to the last task ===== -->
+    <section class="journey">
+      <div class="j-hello">
+        <span>{{ t.hello.format(name=patient.first_name) }}</span>
+      </div>
+
+      <div class="thread" aria-hidden="true">
+        <div class="rail"><div class="rail-past" style="width: {{ journey.today_left }}%"></div></div>
+        <span class="tdot start" style="left: 0%"></span>
+        {% for d in journey.dots %}
+          <span class="tdot {{ 'done' if d.done }} {{ 'late' if d.late }} {{ 'is-next' if next and d.name == next.name }}" style="left: {{ d.left }}%"></span>
+        {% endfor %}
+        <span class="tnow" style="left: {{ journey.today_left }}%"><i>{{ t.journey_today }}</i></span>
+      </div>
+      <div class="t-ends"><span>{{ t.journey_start }} {{ journey.start_word }}</span><span>{{ journey.end_word }}</span></div>
+    </section>
+    {% else %}
+      <h1>{{ t.hello.format(name=patient.first_name) }}</h1>
+    {% endif %}
+
+    {% if welcome %}<p class="ok" role="status">{{ t.welcome_scan }}</p>{% endif %}
+    {% if confirmation %}<p class="ok" role="status">{{ confirmation }}</p>{% endif %}
+    {% if saved %}<p class="ok" role="status">{{ t.saved_ok }}</p>{% endif %}
+    {% if result_sent %}<p class="ok" role="status">{{ t.result_sent_ok }}</p>{% endif %}
+    {% if file_refused %}<p class="bad" role="alert">{{ t.file_refused }}</p>{% endif %}
+
+    <!-- ===== The next step, big ===== -->
+    {% if next %}
+    <article class="next {{ 'late' if next.late }}">
+      <div class="next-label">{{ t.next_step }}</div>
+      <div class="next-art">{{ task_art(art_kind(next.name), 76) }}</div>
+      <div class="next-row">
+        <div class="next-main">
+          <div class="kind">{{ next.type_word }}</div>
+          <h2 class="next-name">{{ next.name }}</h2>
+          <div class="next-date"><mark>{{ next.day_number }} {{ next.month_word }}</mark></div>
+        </div>
+        <div class="count">
+          {% if journey.days_left > 0 %}<b>{{ journey.days_left }}</b><span>{{ t.days_word }}</span>
+          {% elif journey.days_left == 0 %}<b>!</b><span>{{ t.is_today }}</span>
+          {% else %}<b>{{ -journey.days_left }}</b><span>{{ t.late_short }}</span>{% endif %}
+        </div>
+      </div>
+      {{ task_extras(next) }}
+      {{ done_button(next) }}
+    </article>
+    {% endif %}
+
+    <!-- ===== Today: the measures asked in the report ===== -->
+    {% if show_weight or show_bp %}
+    <h2>{{ t.today_title }}</h2>
+    <ul class="today">
+      {% if show_weight %}
+      <li class="{{ 'is-done' if weight.today }}">
+        <details>
+          <summary>
+            <span class="dot"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 10a3 3 0 0 1 6 0"/><path d="M12 10l1.5-2"/></svg></span>
+            <span class="label-text">{{ t.weight_title }}</span>
+            {% if weight.today %}<span class="value">✓ {{ weight.last }} kg</span>{% else %}<span class="pill">{{ t.add }}</span>{% endif %}
+          </summary>
+          <form class="inline" method="post" action="{{ url_for('save_measure', patient_id=patient.patient_id) }}">
+            <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+            <input type="hidden" name="kind" value="weight">
+            <div class="field"><label for="weight">{{ t.weight_unit }}</label><input id="weight" name="weight" inputmode="decimal" placeholder="{{ weight.last or '72,5' }}"></div>
+            <button type="submit">{{ t.save }}</button>
+          </form>
+        </details>
+      </li>
+      {% endif %}
+      {% if show_bp %}
+      <li class="{{ 'is-done' if pressure.today }}">
+        <details>
+          <summary>
+            <span class="dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/><path d="M7 12h3l1.5-2.5L13 14l1.5-2H17"/></svg></span>
+            <span class="label-text">{{ t.bp_title }}</span>
+            {% if pressure.today %}<span class="value">✓ {{ pressure.last }}</span>{% else %}<span class="pill">{{ t.add }}</span>{% endif %}
+          </summary>
+          <form class="inline" method="post" action="{{ url_for('save_measure', patient_id=patient.patient_id) }}">
+            <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+            <input type="hidden" name="kind" value="blood_pressure">
+            <div class="field"><label for="systolic">{{ t.bp_top }}</label><input id="systolic" name="systolic" inputmode="numeric" placeholder="130"></div>
+            <div class="field"><label for="diastolic">{{ t.bp_bottom }}</label><input id="diastolic" name="diastolic" inputmode="numeric" placeholder="80"></div>
+            <button type="submit">{{ t.save }}</button>
+          </form>
+        </details>
+      </li>
+      {% endif %}
+    </ul>
+    {% endif %}
+
+    <!-- ===== After that: the other steps, on a vertical line (they are in date order) ===== -->
+    {% set others = tasks_to_do|reject("equalto", next)|list %}
+    {% if others %}
+      <h2>{{ t.then_title if next else t.appointments_title }}</h2>
+      <ol class="steps">
+        {% for task in others %}
+          <li class="step {{ 'late' if task.late }} {{ 'nodate' if not task.due_date }}">
+            <div class="s-date">{% if task.due_date %}<b>{{ task.day_number }}</b>{{ task.month_word[:3] }}{% else %}<b>–</b>{% endif %}</div>
+            <div class="s-body">
+              <div class="s-head">
+                {{ task_art(art_kind(task.name), 44) }}
+                <div><div class="kind">{{ task.type_word }}</div>
+                <div class="item-title">{{ task.name }}</div></div>
+              </div>
+              <div class="{% if task.late %}late-text{% elif task.to_clarify %}clarify-text{% else %}when{% endif %}">{{ task.when_short if task.due_date else task.when }}</div>
+              {{ task_extras(task) }}
+            </div>
+            {{ done_button(task) }}
+          </li>
+        {% endfor %}
+      </ol>
+    {% elif not next %}
+      <p class="ok">{{ t.all_done }}</p>
+    {% endif %}
+
+    {% if tasks_finished %}
+      <details class="done-box" {{ 'open' if result_sent or confirmation }}>
+        <summary>{{ t.done_count.format(n=tasks_finished|length) }}</summary>
+        <ul class="done-list">
+          {% for task in tasks_finished %}<li>{{ task.name }}{{ result_form(task) }}</li>{% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  {% endif %}
+
+  {# ======================= TAB 2: CALENDAR ======================= #}
+  {% if tab == "calendar" %}
+    <h1>{{ t.tab_calendar }}</h1>
+    <div class="cal-head">
+      <a class="cal-nav" aria-label="{{ t.previous }}" href="{{ url_for('patient_page', patient_id=patient.patient_id, lang=lang, today=today, tab='calendar', month=previous_month) }}">‹</a>
+      <h2>{{ month_title }}</h2>
+      <a class="cal-nav" aria-label="{{ t.next }}" href="{{ url_for('patient_page', patient_id=patient.patient_id, lang=lang, today=today, tab='calendar', month=next_month) }}">›</a>
+    </div>
+    <table class="cal">
+      <tr>{% for d in weekdays %}<th>{{ d }}</th>{% endfor %}</tr>
+      {% for week in weeks %}
+        <tr>
+          {% for day in week %}
+            {% if day %}<td class="{{ 'task' if day.has_task }} {{ 'today' if day.is_today }}">{{ day.day }}</td>
+            {% else %}<td class="empty"></td>{% endif %}
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </table>
+
+    {% if month_tasks %}
+      <ul class="list" style="margin-top:16px">
+        {% for task in month_tasks %}
+          <li class="row">
+            <div>
+              <div class="item-title">{{ task.name }}</div>
+              <div class="{% if task.late %}late-text{% else %}when{% endif %}">{{ task.when }}</div>
+            </div>
+            {% if task.status in ("done", "cancelled") %}<span class="chip-done">✓</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted" style="margin-top:16px">{{ t.calendar_none }}</p>
+    {% endif %}
+
+    <a class="add-cal" href="{{ url_for('calendar_file', patient_id=patient.patient_id, lang=lang) }}">{{ t.calendar_add }}</a>
+    <p class="muted" style="margin-top:8px">{{ t.calendar_add_note }}</p>
+  {% endif %}
+
+
+  {# ======================= TAB 3: MESSAGES (chat with the doctor of the report) ======================= #}
+  {% if tab == "messages" %}
+    <div class="chat-head">
+      <div class="avatar" aria-hidden="true">{{ doctor_initials }}</div>
+      <div>
+        <div class="chat-name">{{ doctor_name }}</div>
+        <div class="muted">{{ t.chat_sub }}{% if department %} · {{ department }}{% endif %}</div>
+      </div>
+      <button type="button" class="help-btn" onclick="document.getElementById('help').showModal()">{{ t.help_button }}</button>
+    </div>
+    <div class="chat">
+      {% for day in chat_days %}
+        <div class="day-sep">{{ day.day }}</div>
+        {% for m in day.messages %}
+          {% if m.sender == "assistant" %}
+            <div class="bubble assistant"><div class="who">{{ t.assistant_name }}</div>{{ m.shown_text }}</div>
+          {% else %}
+            <div class="bubble {{ m.sender }} {{ 'urgent' if m.text.startswith('🔴') }}">{{ m.shown_text }}</div>
+          {% endif %}
+        {% endfor %}
+      {% else %}
+        <p class="chat-empty">{{ t.chat_first.format(name=doctor_name) }}</p>
+      {% endfor %}
+    </div>
+    {% if urgent_sent %}<p class="ok" role="status">{{ t.urgent_sent }}</p>{% endif %}
+    <p class="chat-note">{{ t.chat_no_typing }}</p>
+    <script>window.scrollTo(0, document.body.scrollHeight);   // show the newest message</script>
+  {% endif %}
+
+  {# ======================= TAB 4: MEDICINES: my pill box of today, then each medicine ======================= #}
+  {% if tab == "medicines" %}
+    <h1>{{ t.tab_medicines }}</h1>
+    {% set taken_meds = medicines|rejectattr("category", "equalto", "stopped")|list %}
+    {% set moments = [] %}
+    {% for key in ["morning", "noon", "evening", "bedtime"] %}
+      {% for med in taken_meds if key in med.time_keys %}{% if loop.first %}{% set _ = moments.append(key) %}{% endif %}{% endfor %}
+    {% endfor %}
+
+    {% if moments %}
+    <!-- The pill box of today: one box per moment. The patient taps a box when he has taken it.
+         This is saved only in his phone (localStorage), for today. -->
+    <section class="pillbox" style="--n: {{ moments|length }}">
+      {% for key in moments %}
+        <button type="button" class="box" data-moment="{{ key }}" aria-pressed="false">
+          <span class="lid">{{ {"morning": "☀️", "noon": "🌤️", "evening": "🌆", "bedtime": "🌙"}[key] }} {{ t.times[key] }}</span>
+          <span class="inside">
+            {% for med in taken_meds if key in med.time_keys %}
+              <span class="mini" title="{{ med.label }}">{% if med.has_photo %}<img class="mini-photo" src="{{ url_for('medicine_photo_file', patient_id=patient.patient_id, key=med.photo_key) }}" alt="">{% else %}{{ pill(med.form, med.color, key ~ loop.index, 34) }}{% endif %}</span>
+            {% endfor %}
+          </span>
+          <span class="taken">✓ {{ t.pill_taken }}</span>
+        </button>
+      {% endfor %}
+    </section>
+    <p class="pill-note">{{ t.pill_note }}</p>
+    {% endif %}
+
+    {% for med in medicines %}
+      <div class="med2 {{ 'stopped' if med.category == 'stopped' }}">
+        <div class="med-art c-{{ med.color }}">
+          {% if med.has_photo %}<img class="box-photo" src="{{ url_for('medicine_photo_file', patient_id=patient.patient_id, key=med.photo_key) }}" alt="{{ med.label }}">
+          {% else %}{{ pill(med.form, med.color, "m" ~ loop.index, 58) }}{% endif %}
+        </div>
+        <div class="med-body">
+          <div class="med-top">
+            <span class="item-title">{{ med.label }}</span>
+            {% if med.important %}<mark class="new-mark">{{ med.category_word }}</mark>{% endif %}
+          </div>
+          <div class="when">{{ med.how or "" }}</div>
+          {% if med.times %}
+            <div class="times">{% for time in med.times %}<span class="time">{{ time }}</span>{% endfor %}</div>
+          {% endif %}
+          <div class="med-links">
+            <form method="post" enctype="multipart/form-data" action="{{ url_for('medicine_photo', patient_id=patient.patient_id, lang=lang, today=today) }}">
+              <input type="hidden" name="name" value="{{ med.name }}">
+              <label class="box-btn">📷 {{ t.box_photo_change if med.has_photo else t.box_photo }}
+                <input type="file" name="photo" accept="image/*" capture="environment" onchange="this.form.submit()"></label>
+            </form>
+            <a class="leaflet" href="{{ med.official_url }}" target="_blank" rel="noopener">{{ t.official_leaflet }} ↗</a>
+          </div>
+        </div>
+      </div>
+    {% else %}
+      <p class="muted">{{ t.no_meds }}</p>
+    {% endfor %}
+    <script>
+    // The pill box: one "taken" state per moment and per day, kept only in this phone.
+    (function () {
+      const day = {{ today|tojson }}, who = {{ patient.patient_id|tojson }};
+      document.querySelectorAll(".pillbox .box").forEach((box) => {
+        const key = "pillbox:" + who + ":" + day + ":" + box.dataset.moment;
+        const show = (on) => { box.classList.toggle("is-taken", on); box.setAttribute("aria-pressed", on); };
+        try { show(localStorage.getItem(key) === "1"); } catch (e) {}
+        box.onclick = () => {
+          const on = !box.classList.contains("is-taken"); show(on);
+          try { on ? localStorage.setItem(key, "1") : localStorage.removeItem(key); } catch (e) {}
+        };
+      });
+    })();
+    </script>
+  {% endif %}
+
+
+  {# ======================= TAB 5: NUMBERS ======================= #}
+  {% if tab == "numbers" %}
+    <h1>{{ t.tab_numbers }}</h1>
+    {% if contact_saved %}<p class="ok" role="status">{{ t.contact.saved }}</p>{% endif %}
+    <button type="button" class="sos-big" onclick="document.getElementById('help').showModal()">🆘 {{ t.help_button }}</button>
+
+    <h2>{{ t.contact.title }}</h2>
+    {% if patient.contact_phone %}
+      <div class="contact">
+        <span class="avatar other" aria-hidden="true">{{ (patient.contact_name or "?")[:1] }}</span>
+        <span class="c-name">{{ patient.contact_name }}<br><span class="muted">{{ patient.contact_phone }}</span></span>
+        <a class="c-btn" href="tel:{{ patient.contact_phone|replace(' ', '') }}" aria-label="{{ t.contact.call }}">📞</a>
+        <a class="c-btn" href="sms:{{ patient.contact_phone|replace(' ', '') }}?body={{ t.contact.sms_text|urlencode }}" aria-label="{{ t.contact.sms }}">💬</a>
+      </div>
+      <details class="edit"><summary>{{ t.contact.change }}</summary>{{ contact_form() }}</details>
+    {% else %}
+      {{ contact_form() }}
+    {% endif %}
+
+    <h2>{{ t.my_hospital }}</h2>
+    {% if hospital_phone %}
+      <a class="call" href="tel:{{ hospital_phone|replace(' ', '')|replace('.', '') }}">
+        <span class="num" style="font-size:17px">{{ hospital_phone }}</span>
+        <span><span class="name">{{ department }}</span></span>
+      </a>
+    {% else %}
+      <p><strong>{{ department }}</strong><br><span class="muted">{{ t.hospital_phone_missing }}</span></p>
+    {% endif %}
+
+    <!-- ===== AROUND ME: the map is here, in the app. Nothing is shown before the patient chooses.
+         The places are the OFFICIAL FINESS list (data/places.json). The position is never saved. ===== -->
+    <h2 id="near">{{ t.around_me }}</h2>
+    <div class="near">
+      <div class="near-kinds" role="group" aria-label="{{ t.map.choose_title }}">
+        {% for k in ["lab", "imaging", "pharmacy", "hospital"] %}
+          <button type="button" class="near-kind" data-kind="{{ k }}" aria-pressed="false">
+            {% if k == "pharmacy" %}{{ pill("tablet", "coral", "near", 36) }}{% else %}{{ task_art({"lab": "blood", "imaging": "imaging", "hospital": "hospital"}[k], 36) }}{% endif %}
+            <span>{{ t.map.choose[k] }}</span>
+          </button>
+        {% endfor %}
+      </div>
+      <div class="near-where">
+        <button type="button" id="near-locate">📍 {{ t.map.use_location }}</button>
+        <form id="near-form" class="near-form">
+          <input id="near-input" placeholder="{{ t.map.postal_code }}" aria-label="{{ t.map.postal_code }}" autocomplete="postal-code">
+          <button type="submit" class="quiet">{{ t.map.search }}</button>
+        </form>
+      </div>
+      <div class="gmap">
+        <iframe id="nearmap" title="{{ t.around_me }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
+                src="https://maps.google.com/maps?q=France&z=5&hl={{ lang }}&output=embed"></iframe>
+      </div>
+      <p class="near-msg" id="near-msg" role="status">{{ t.map.choose_title }}</p>
+      <div class="near-dl" id="near-dl" hidden>
+        <p>{{ t.map.download_text }}</p>
+        <button type="button" id="near-dl-button">{{ t.map.download_button }}</button>
+        <div class="bar"><div id="near-dl-fill"></div></div>
+      </div>
+      <ol class="near-list" id="near-list"></ol>
+      <p class="near-source" id="near-source"></p>
+      <p class="near-privacy">{{ t.map.privacy }}</p>
+    </div>
+    <script>
+    // The map in the app: the patient chooses a kind of place, then his position (or a postal code).
+    (function () {
+      const M = {{ t.map|tojson }}, URL_PLACES = {{ url_for('places_json', patient_id=patient.patient_id, lang=lang)|tojson }};
+      const state = { kind: null, position: null };
+      const $ = (id) => document.getElementById(id);
+      // The map is a Google Maps view (no key needed). It shows the place chosen in the list.
+      // Only the position of the PLACE is sent to Google, never the patient's position.
+      const LANG = {{ lang|tojson }};
+      const show = (lat, lon, zoom) => { document.getElementById("nearmap").src =
+        `https://maps.google.com/maps?q=${lat},${lon}&z=${zoom || 16}&hl=${LANG}&output=embed`; };
+      const say = (text, bad) => { $("near-msg").textContent = text || ""; $("near-msg").classList.toggle("bad", !!bad); };
+
+      async function search(extra) {
+        if (!state.kind) { say(M.choose_title); return; }
+        if (!state.position && !extra) { say(M.need_position); return; }
+        say(M.searching || "…");
+        const query = new URLSearchParams({ kind: state.kind, ...(extra || { lat: state.position.lat, lon: state.position.lon }) });
+        const r = await (await fetch(URL_PLACES + "&" + query)).json();
+        if (r.error) { say(M[r.error] || M.not_found, true); return; }
+        state.position = r.position;
+        $("near-dl").hidden = !r.need_download;
+        if (r.need_download) { say(""); return; }
+        draw(r);
+      }
+
+      function draw(r) {
+        $("near-list").innerHTML = "";
+        r.places.forEach((p, i) => {
+          // Google Maps directions: the official "Maps URLs" (no key). It opens the Google Maps app on a phone.
+          const route = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=walking`;
+          const li = document.createElement("li");
+          li.innerHTML = `<span class="n">${i + 1}</span><span class="b"><b></b><br><span class="k"></span></span>`;
+          li.querySelector("b").textContent = p.name;
+          li.querySelector(".k").textContent = `${p.km.toFixed(1)} ${M.km} · ${p.address}`;
+          if (p.tel) { const a = document.createElement("a"); a.className = "btn"; a.href = "tel:" + p.tel; a.textContent = "📞"; a.setAttribute("aria-label", M.call + " " + p.phone); li.appendChild(a); }
+          const d = document.createElement("a"); d.className = "btn"; d.href = route; d.target = "_blank"; d.rel = "noopener"; d.textContent = "🧭"; d.setAttribute("aria-label", M.directions); li.appendChild(d);
+          li.onclick = (e) => {
+            if (e.target.tagName === "A") return;
+            document.querySelectorAll(".near-list li").forEach((x) => x.classList.toggle("on", x === li));
+            show(p.lat, p.lon);
+          };
+          $("near-list").appendChild(li);
+        });
+        if (r.places.length) { show(r.places[0].lat, r.places[0].lon, 15); $("near-list").firstChild.classList.add("on"); }
+        say(r.places.length ? M.closest_note + " " + M.tap_place : M.none);
+        $("near-source").textContent = r.places.length ? r.source : "";
+      }
+
+      document.querySelectorAll(".near-kind").forEach((b) => b.onclick = () => {
+        document.querySelectorAll(".near-kind").forEach((x) => x.setAttribute("aria-pressed", x === b));
+        state.kind = b.dataset.kind; search();
+      });
+      $("near-locate").onclick = () => {
+        if (!navigator.geolocation) { say(M.loc_failed, true); $("near-input").focus(); return; }
+        say(M.locating);
+        navigator.geolocation.getCurrentPosition(
+          (pos) => { state.position = { lat: pos.coords.latitude, lon: pos.coords.longitude }; search(); },
+          (err) => { say(err.code === 1 ? M.loc_denied : M.loc_failed, true); $("near-input").focus(); },
+          { timeout: 10000, maximumAge: 600000 });
+      };
+      $("near-form").onsubmit = (e) => { e.preventDefault(); const w = $("near-input").value.trim(); if (w) search({ where: w }); };
+      $("near-dl-button").onclick = async () => {
+        $("near-dl-button").disabled = true;
+        const follow = async () => {
+          const s = await (await fetch({{ url_for('places_status')|tojson }})).json();
+          $("near-dl-fill").style.width = (s.percent || 3) + "%";
+          say(s.state === "error" ? M.download_error.replace("{e}", s.error) : (M.steps[s.step] || ""), s.state === "error");
+          if (s.state === "working") setTimeout(follow, 800);
+          else if (s.state === "done") { $("near-dl").hidden = true; search(); }
+          else $("near-dl-button").disabled = false;
+        };
+        await fetch({{ url_for('places_download')|tojson }}, { method: "POST" }); follow();
+      };
+    })();
+    </script>
+
+  {% endif %}
+
+  {# ======================= URGENT HELP (opens over every tab): short, big buttons ======================= #}
+  <dialog class="help" id="help" aria-labelledby="help-title">
+    <div class="help-in">
+      <div class="help-head">
+        <h2 id="help-title">{{ t.help.title }}</h2>
+        <form method="dialog"><button class="quiet">{{ t.help.close }}</button></form>
+      </div>
+
+      <div class="h-card vital">
+        <div class="h-title">{{ t.help.vital_title }}</div>
+        <div class="h-row">
+          <a class="h-call" href="tel:15">15<small>SAMU</small></a>
+          <a class="h-call" href="tel:112">112<small>Europe</small></a>
+        </div>
+        <div class="h-text" style="margin-top:6px">{{ t.help.sms_text }}</div>
+      </div>
+
+      <div class="h-card">
+        <div class="h-title">{{ t.contact.title }}</div>
+        {% if patient.contact_phone %}
+          <div class="h-row">
+            <a class="h-call" href="tel:{{ patient.contact_phone|replace(' ', '') }}">📞 {{ patient.contact_name }}</a>
+            <a class="h-call light" href="sms:{{ patient.contact_phone|replace(' ', '') }}?body={{ t.contact.sms_text|urlencode }}">💬 {{ t.contact.sms }}</a>
+          </div>
+        {% else %}
+          <a href="{{ url_for('patient_page', patient_id=patient.patient_id, lang=lang, today=today, tab='numbers') }}">+ {{ t.contact.add }}</a>
+        {% endif %}
+      </div>
+
+      <div class="h-card">
+        <div class="h-title">{{ t.help.write_doctor }}</div>
+        <form method="post" action="{{ url_for('urgent_message', patient_id=patient.patient_id) }}" class="h-col">
+          <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+          {% for key in ["worse", "medicine", "call_me"] %}
+            <button type="submit" name="reason" value="{{ key }}" class="h-reason">{{ t.help.reasons[key] }}</button>
+          {% endfor %}
+        </form>
+      </div>
+
+      <div class="h-card">
+        <div class="h-title">{{ t.help.followup_title }}</div>
+        {% if hospital_phone %}
+          <div class="h-row"><a class="h-call" href="tel:{{ hospital_phone|replace(' ', '')|replace('.', '') }}">{{ hospital_phone }}<small>{{ department }}</small></a></div>
+        {% else %}<div class="h-text">{{ t.help.followup_missing }}</div>{% endif %}
+      </div>
+
+
+
+      <div class="h-card">
+        <div class="h-title">{{ t.help.night_title }}</div>
+        <div class="h-row"><a class="h-call" href="tel:116117">116 117</a></div>
+      </div>
+    </div>
+  </dialog>
+  <script>
+  // The family doctor's official details (Annuaire Santé, via app.py). Nothing is invented:
+  // if the directory does not answer, we show the link to the official directory.
+  (function () {
+    const button = document.getElementById("fd-button");
+    if (!button) return;
+    const T = {{ t.help|tojson }};
+    button.onclick = async () => {
+      const out = document.getElementById("fd-result");
+      out.textContent = T.family_searching;
+      try {
+        const r = await fetch({{ url_for('family_doctor_details', patient_id=patient.patient_id)|tojson }});
+        const d = await r.json();
+        out.innerHTML = "";
+        if (d.found && d.phones.length) {
+          d.phones.forEach((ph) => { const a = document.createElement("a"); a.className = "h-call"; a.href = "tel:" + ph.replace(/[^\d+]/g, "");
+                                     a.textContent = ph; out.appendChild(a); });
+        }
+        if (d.found && d.people[0] && d.people[0].mssante.length) {
+          const p = document.createElement("div"); p.textContent = T.family_mss + " : " + d.people[0].mssante[0]; out.appendChild(p);
+        }
+        if (!d.found || !d.phones.length) {
+          const p = document.createElement("div"); p.textContent = T.family_none + " ";
+          const a = document.createElement("a"); a.href = "https://annuaire.esante.gouv.fr"; a.target = "_blank"; a.rel = "noopener";
+          a.textContent = "annuaire.esante.gouv.fr"; p.appendChild(a); out.appendChild(p);
+        }
+        if (d.source) { const s = document.createElement("div"); s.className = "h-sources"; s.textContent = d.source + " · " + d.retrieved_on; out.appendChild(s); }
+      } catch (e) { out.textContent = T.family_none; }
+    };
+  })();
+  </script>
+{% endblock %}
+
+{% block bottom %}
+  {% set tab_icons = {
+    "todo": '<path d="M4 12l5 5L20 6"/>',
+    "calendar": '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    "messages": '<path d="M4 5h16v11H9l-5 4z"/>',
+    "medicines": '<rect x="3" y="8" width="18" height="8" rx="4"/><path d="M12 8v8"/>',
+    "numbers": '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>'
+  } %}
+  {% set tab_words = {"todo": t.tab_todo, "calendar": t.tab_calendar, "messages": t.tab_messages,
+                      "medicines": t.tab_medicines, "numbers": t.tab_numbers} %}
+  <!-- Menu at the bottom: one part of the page at a time -->
+  <nav class="tabs">
+    {% for name in ["todo", "calendar", "messages", "medicines", "numbers"] %}
+      <a href="{{ url_for('patient_page', patient_id=patient.patient_id, lang=lang, today=today, tab=name) }}" class="{{ 'active' if tab == name }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">{{ tab_icons[name]|safe }}</svg>
+        <span>{{ tab_words[name] }}{% if name == "todo" and count_todo %}<span class="badge">{{ count_todo }}</span>{% endif %}</span>
+      </a>
+    {% endfor %}
+  </nav>
+{% endblock %}

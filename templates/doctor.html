@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+
+{# The doctor page (demo): the doctor sees the results sent by the patient, presses "Read",
+   and answers the patient's messages. #}
+
+{# ---------- One result: the picture, the PDF or the DICOM preview ---------- #}
+{% macro show_result(d) -%}
+  {% if d.kind == "image" %}
+    <a href="{{ url_for('show_file', document_id=d.document_id) }}" target="_blank">
+      <img class="preview" src="{{ url_for('show_file', document_id=d.document_id) }}" alt="{{ d.original_name }}">
+    </a>
+  {% elif d.kind == "pdf" %}
+    <iframe class="pdf" src="{{ url_for('show_file', document_id=d.document_id) }}" title="{{ d.original_name }}"></iframe>
+    <a href="{{ url_for('show_file', document_id=d.document_id) }}" target="_blank">{{ t.open_pdf }}</a>
+  {% elif d.kind == "dicom" %}
+    {% if d.preview_name %}
+      <img class="preview dark" src="{{ url_for('show_file', document_id=d.document_id, preview=1) }}" alt="{{ d.original_name }}">
+      <p class="muted">{{ t.dicom_note }}</p>
+    {% else %}
+      <p class="muted">{{ t.no_preview }}</p>
+    {% endif %}
+    <a href="{{ url_for('show_file', document_id=d.document_id) }}">{{ t.download_dicom }}</a>
+  {% endif %}
+{%- endmacro %}
+
+{% block style %}
+<style>
+  /* ---------- Results ---------- */
+  .result { background: var(--white); border: 2px solid var(--ink); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .result-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .result-title { font-weight: 700; font-size: 19px; }
+  .preview { display: block; max-width: 100%; max-height: 420px; border-radius: 10px; margin: 12px 0 6px; border: 1px solid var(--line); }
+  .preview.dark { background: #000; }
+  .pdf { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 10px; margin: 12px 0 6px; }
+  .read-button { background: var(--ink); }
+  .count { display: inline-block; min-width: 28px; text-align: center; background: var(--late); color: var(--white);
+           border-radius: 999px; font-size: 15px; padding: 1px 8px; margin-left: 6px; vertical-align: middle; }
+
+  /* ---------- Everything requested ---------- */
+  .kind { font-size: 14px; color: var(--muted); }
+  .requested { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+  .requested li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .req-main { flex: 1; min-width: 0; }
+  .req-title { font-weight: 700; font-size: 18px; }
+  .req-file { font-size: 15px; margin-top: 4px; }
+  .state { font-size: 14px; font-weight: 700; border-radius: 999px; padding: 3px 10px; white-space: nowrap; background: var(--paper); color: var(--muted); }
+  .state.late { background: var(--late-soft); color: var(--late); }
+  .state.result_to_read { background: var(--late); color: var(--white); }
+  .state.done, .state.result_read { background: var(--go-soft); color: var(--go); }
+  .measures { width: 100%; border-collapse: collapse; font-size: 16px; }
+  .measures th, .measures td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  .measures th { color: var(--muted); font-weight: 700; }
+
+  .proposal { background: var(--white); border: 2px solid var(--go); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
+  .why { margin: 6px 0 10px; }
+  .decide { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .inline-label { display: inline-flex; gap: 8px; align-items: center; margin: 0; font-weight: 400; }
+  .inline-label input { width: auto; }
+  .journal { list-style: none; padding: 0; margin: 0; font-size: 15px; }
+  .journal li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .bubble.assistant { align-self: center; background: var(--go-soft); color: var(--ink); max-width: 92%; font-size: 15px; }
+  .ok { background: var(--go-soft); color: var(--go); font-weight: 700; border-radius: 12px; padding: 12px 16px; margin: 12px 0; }
+  .clarify { background: var(--white); border: 2px solid #b26b00; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .clarify .quote { font-style: italic; margin: 6px 0 4px; }
+  .fields { display: flex; gap: 12px; }
+  .fields > div { flex: 1; }
+  select { font: inherit; width: 100%; padding: 10px 12px; border: 2px solid var(--line); border-radius: 10px; background: var(--white); color: var(--ink); }
+  .req-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  button.small { padding: 4px 12px; font-size: 14px; background: var(--white); color: var(--ink); border: 2px solid var(--line); }
+  .state.to_clarify { background: #fdf1dc; color: #8a5300; }
+  .ask { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 12px; }
+  .ask label { display: inline-flex; gap: 6px; align-items: center; margin: 0; font-weight: 400; }
+
+  /* ---------- Chat ---------- */
+  .chat { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; }
+  .bubble { max-width: 82%; padding: 10px 14px; border-radius: 16px; line-height: 1.4; }
+  .bubble .meta { font-size: 13px; color: var(--muted); margin-bottom: 2px; }
+  /* Here the DOCTOR's messages are on the right */
+  .bubble.doctor { align-self: flex-end; background: var(--ink); color: var(--white); border-bottom-right-radius: 4px; }
+  .bubble.doctor .meta { color: #c3d1d4; }
+  .bubble.patient { align-self: flex-start; background: var(--white); border: 2px solid var(--line); border-bottom-left-radius: 4px; }
+  .bubble.patient.urgent { border-color: var(--late); background: var(--late-soft); color: var(--late); font-weight: 700; }
+  .how-link { display: inline-block; margin: 2px 0 10px; font-weight: 700; text-decoration: none; background: var(--mark);
+              color: var(--night); border-radius: 99px; padding: 6px 14px; font-size: 15px; }
+  .urgent-banner { display: block; background: var(--late); color: var(--white); font-weight: 700; border-radius: 14px;
+                   padding: 12px 16px; margin: 10px 0; text-decoration: none; }
+  .compose { display: flex; gap: 8px; align-items: flex-end; }
+  .compose textarea { flex: 1; }
+  .compose button { background: var(--ink); }
+</style>
+{% endblock %}
+
+{% block topbar_left %}<a href="{{ url_for('home', lang=lang, today=today) }}">← {{ t.back }}</a>{% endblock %}
+
+{% block content %}
+  <p class="muted">{{ t.doctor_view }}</p>
+  <h1>{{ patient.first_name }} {{ patient.last_name }}</h1>
+  <a class="how-link" href="{{ url_for('how_page', patient_id=patient.patient_id, lang=lang, today=today) }}">🔍 {{ t.how.link }}</a>
+  {% if urgent_messages %}<a class="urgent-banner" href="#chat">{{ urgent_messages[-1].text }} · {{ urgent_messages[-1].sent_at }}</a>{% endif %}
+  <p class="muted">{{ t.stay_line.format(dept=department, date=discharge_word) }}</p>
+
+  {% if clarified %}<p class="ok" role="status">{{ t.clarified_ok }}</p>{% endif %}
+
+  {# ======================= THE ASSISTANT'S PROPOSALS (coordinator agent) ======================= #}
+  {% if proposals %}
+    <h2>{{ t.agent_title }}<span class="count">{{ proposals|length }}</span></h2>
+    <p class="muted">{{ t.agent_help }}</p>
+    {% for a in proposals %}
+      <div class="proposal">
+        <div class="kind">{{ a.action_word }} · {{ a.date_word }} · {{ a.source_word }}</div>
+        {% if a.task_name %}<div class="req-title">{{ a.task_name }}</div>{% endif %}
+        <p class="why">{{ a.reason }}</p>
+        <form method="post" action="{{ url_for('decide_proposal', patient_id=patient.patient_id, action_id=a.action_id) }}" class="decide">
+          <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+          {% if a.action == "suggest_new_date" %}
+            <label class="inline-label">{{ t.new_date_label }} <input type="date" name="new_date" required></label>
+            <button type="submit" name="decision" value="approve" class="read-button">{{ t.set_date }}</button>
+          {% else %}
+            <button type="submit" name="decision" value="approve" class="read-button">{{ t.approve }}</button>
+          {% endif %}
+          <button type="submit" name="decision" value="ignore" class="small" formnovalidate>{{ t.ignore }}</button>
+        </form>
+      </div>
+    {% endfor %}
+  {% endif %}
+
+  {# ======================= TO CLARIFY: what to do and when ======================= #}
+  {% if to_clarify %}
+    <h2>{{ t.clarify_title }}<span class="count">{{ to_clarify|length }}</span></h2>
+    <p class="muted">{{ t.clarify_help }}</p>
+    {% for task in to_clarify %}
+      <div class="clarify">
+        <div class="kind">{{ task.kind_word }}</div>
+        <div class="req-title">{{ task.name }}</div>
+        <p class="muted quote">{{ t.from_report_label }} « {{ task.source_sentence }} »</p>
+        <form method="post" action="{{ url_for('clarify_task', patient_id=patient.patient_id, task_id=task.task_id) }}">
+          <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+          <div class="fields">
+            <div><label for="due-{{ task.task_id }}">{{ t.f_date }}</label>
+                 <input type="date" id="due-{{ task.task_id }}" name="due_date" value="{{ task.due_date or '' }}"></div>
+            <div><label for="freq-{{ task.task_id }}">{{ t.f_frequency }}</label>
+                 <select id="freq-{{ task.task_id }}" name="frequency">
+                   {% for key, word in frequencies.items() %}<option value="{{ key }}">{{ word }}</option>{% endfor %}
+                 </select></div>
+          </div>
+          <label for="ins-{{ task.task_id }}">{{ t.f_instructions }}</label>
+          <input id="ins-{{ task.task_id }}" name="instructions" placeholder="{{ t.f_instructions_placeholder }}">
+          <p style="margin-top:12px"><button type="submit" class="read-button">{{ t.validate }}</button></p>
+        </form>
+      </div>
+    {% endfor %}
+  {% endif %}
+
+  {# ======================= RESULTS TO READ ======================= #}
+  <h2>{{ t.results_to_read }}{% if results_to_read %}<span class="count">{{ results_to_read|length }}</span>{% endif %}</h2>
+  {% for d in results_to_read %}
+    <div class="result">
+      <div class="result-head">
+        <div>
+          <div class="result-title">{{ d.task_name }}</div>
+          <div class="muted">{{ t.sent_on.format(date=d.sent_word) }} · {{ d.original_name }}</div>
+        </div>
+        <form method="post" action="{{ url_for('document_read', patient_id=patient.patient_id, document_id=d.document_id) }}">
+          <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+          <button type="submit" class="read-button">{{ t.read_button }}</button>
+        </form>
+      </div>
+      {{ show_result(d) }}
+    </div>
+  {% else %}
+    <p class="muted">{{ t.no_results }}</p>
+  {% endfor %}
+
+  {# ======================= EVERYTHING REQUESTED IN THE REPORT ======================= #}
+  <h2>{{ t.requested_title }}</h2>
+  <ul class="requested">
+    {% for task in requested %}
+      <li>
+        <div class="req-main">
+          <div class="kind">{{ task.kind_word }}{% if task.due_date or task.confirmed_at %} · {{ task.when }}{% endif %}</div>
+          <div class="req-title">{{ task.name }}</div>
+          {% if task.instructions %}<div class="req-file">{{ t.doctor_says }} {{ task.instructions }}</div>{% endif %}
+          {% for d in task.files %}
+            <div class="req-file"><a href="{{ url_for('show_file', document_id=d.document_id) }}" target="_blank">{{ d.original_name }}</a>
+              <span class="muted">— {{ t.sent_on.format(date=d.sent_word) }}{% if d.read_word %}, {{ t.read_on.format(date=d.read_word) }}{% endif %}</span></div>
+          {% endfor %}
+          {% if task.waits_result %}<div class="muted">{{ t.waiting_result }}</div>{% endif %}
+        </div>
+        <div class="req-side">
+          <span class="state {{ task.state }}">{{ task.state_word }}</span>
+          {% if task.status not in ("done", "cancelled") and not task.to_clarify %}
+            <form method="post" action="{{ url_for('doctor_task_done', patient_id=patient.patient_id, task_id=task.task_id) }}">
+              <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+              <button type="submit" class="small">{{ t.mark_done }}</button>
+            </form>
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+
+  {# ======================= MEASURES TYPED BY THE PATIENT ======================= #}
+  <h2>{{ t.measures_title }}</h2>
+  <form class="ask" method="post" action="{{ url_for('choose_measures', patient_id=patient.patient_id) }}">
+    <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+    <span class="muted">{{ t.measures_ask_title }}{{ " :" if lang == "fr" else ":" }}</span>
+    <label><input type="checkbox" name="ask_weight" value="1" {{ 'checked' if ask_weight or 'weight' in measures_from_report }}
+                  {{ 'disabled' if 'weight' in measures_from_report }}> {{ t.ask_weight_label }}{% if 'weight' in measures_from_report %} ({{ t.asked_in_report }}){% endif %}</label>
+    <label><input type="checkbox" name="ask_bp" value="1" {{ 'checked' if ask_bp or 'blood_pressure' in measures_from_report }}
+                  {{ 'disabled' if 'blood_pressure' in measures_from_report }}> {{ t.ask_bp_label }}{% if 'blood_pressure' in measures_from_report %} ({{ t.asked_in_report }}){% endif %}</label>
+    <button type="submit" class="small">{{ t.save }}</button>
+  </form>
+  {% if measures %}
+    <table class="measures">
+      <tr><th>{{ t.col_date }}</th><th>{{ t.col_weight }}</th><th>{{ t.col_bp }}</th><th>{{ t.col_feeling }}</th></tr>
+      {% for m in measures %}
+        <tr><td>{{ m.date }}</td><td>{{ m.weight or "" }}</td><td>{{ m.pressure or "" }}</td><td>{{ m.feeling or "" }}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">{{ t.no_measures }}</p>
+  {% endif %}
+
+  {# ======================= JOURNAL OF THE ASSISTANT ======================= #}
+  {% if journal %}
+    <h2>{{ t.journal_title }}</h2>
+    <ul class="journal">
+      {% for a in journal %}
+        <li><span class="muted">{{ a.date_word }}</span> {{ a.action_word }}{% if a.task_name %} — {{ a.task_name }}{% endif %}
+            <span class="muted">({{ a.status_word }}, {{ a.source_word }})</span></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {# ======================= MESSAGES ======================= #}
+  <h2 id="chat">{{ t.chat_title }}</h2>
+  <div class="chat">
+    {% for m in chat %}
+      <div class="bubble {{ m.sender }} {{ 'urgent' if m.text.startswith('🔴') }}">
+        <div class="meta">{% if m.sender == "patient" %}{{ patient.first_name }}{% elif m.sender == "assistant" %}{{ t.assistant_name }}{% else %}{{ t.you }}{% endif %} · {{ m.date_word }}</div>
+        {{ m.text }}
+      </div>
+    {% else %}
+      <p class="muted">{{ t.chat_empty_doctor }}</p>
+    {% endfor %}
+  </div>
+  <form class="compose" method="post">
+    <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+    <textarea name="text" rows="2" placeholder="{{ t.doctor_placeholder }}" aria-label="{{ t.doctor_placeholder }}" required></textarea>
+    <button type="submit">{{ t.send }}</button>
+  </form>
+{% endblock %}

@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% from "_art.html" import task_art, art_kind %}
+{# =====================================================================
+   how.html : "Check the report" (care team).
+   LEFT : the whole document, with a numbered frame on every passage the app used
+          (yellow = a task, blue = a medicine).
+   RIGHT: what the app kept, with the same numbers. Tap an item: its passage lights up on the document.
+   Everything comes from the database and from the reading of the document: nothing is written by hand.
+   ===================================================================== #}
+{% block body_class %}hero{% endblock %}
+{% block topbar_left %}<a href="{{ url_for('doctor_page', patient_id=patient.patient_id, lang=lang, today=today) }}">← {{ h.back }}</a>{% endblock %}
+
+{% block style %}
+<style>
+  main, .topbar { max-width: 1180px; }
+  .band { background: var(--night); color: #fff; padding: 10px 0 26px; box-shadow: 0 0 0 100vmax var(--night); clip-path: inset(0 -100vmax); }
+  .band h1 { font-size: clamp(32px, 7vw, 46px); letter-spacing: -0.02em; margin: 6px 0 6px; }
+  .band p { color: rgba(255,255,255,.75); font-size: 17px; margin: 0; }
+  .legend { display: flex; gap: 14px; margin-top: 12px; font-size: 14px; font-weight: 700; }
+  .legend span::before { content: ""; display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
+  .legend .t::before { background: var(--mark); }
+  .legend .m::before { background: #9cc2ff; }
+
+  /* two columns on a computer, one under the other on a phone */
+  .split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 22px; margin-top: 22px; align-items: start; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+
+  .doc { position: sticky; top: 12px; background: #fff; border-radius: 18px; padding: 10px; box-shadow: 0 12px 30px -18px rgba(20,42,76,.5); }
+  @media (max-width: 860px) { .doc { position: static; } }
+  .doc svg { display: block; width: 100%; height: auto; }
+  .hl rect.box { stroke-width: 4; rx: 8; transition: fill-opacity .2s, stroke-width .2s; }
+  .hl.task rect.box { fill: #ffe45c; fill-opacity: .35; stroke: #e5b800; }
+  .hl.med rect.box { fill: #9cc2ff; fill-opacity: .28; stroke: #3a64c4; }
+  .hl .tag { font: 800 26px "Atkinson Next", system-ui, sans-serif; }
+  .hl circle { stroke: #fff; stroke-width: 3; }
+  .hl.task circle { fill: #142a4c; } .hl.med circle { fill: #3a64c4; }
+  .hl text { fill: #fff; text-anchor: middle; dominant-baseline: central; }
+  .hl.on rect.box { fill-opacity: .65; stroke-width: 7; }
+  .doc.focus .hl:not(.on) { opacity: .25; }
+  .nodoc { color: var(--muted); padding: 30px 10px; text-align: center; }
+
+  .list h2 { margin: 0 0 10px; font-size: 21px; }
+  .list h2:not(:first-child) { margin-top: 22px; }
+  .item { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; background: var(--white); color: var(--ink);
+          border: 2px solid transparent; border-radius: 18px; padding: 12px; margin-bottom: 10px; white-space: normal; font-weight: 400; }
+  .item:hover { border-color: var(--line); }
+  .item.on { border-color: var(--night); background: #fffbe0; }
+  .num { flex: 0 0 32px; height: 32px; border-radius: 99px; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .task .num { background: var(--night); } .med .num { background: #3a64c4; }
+  .item .art { flex: 0 0 40px; }
+  .i-body { flex: 1; min-width: 0; }
+  .i-name { font-weight: 800; font-size: 17px; line-height: 1.25; }
+  .i-when { font-size: 15px; margin-top: 2px; }
+  .i-quote { font-family: Georgia, "Times New Roman", serif; font-size: 15px; color: #34445c; margin-top: 6px; line-height: 1.4; }
+  .i-ok { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; color: #1d6b4a; background: #e1f4ea; border-radius: 99px; padding: 1px 9px; }
+  .i-miss { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--late); background: var(--late-soft); border-radius: 99px; padding: 1px 9px; }
+</style>
+{% endblock %}
+
+{% block content %}
+  <section class="band">
+    <h1>{{ h.title }}</h1>
+    <p>{{ h.intro.format(name=patient.first_name ~ " " ~ patient.last_name) }}</p>
+    <div class="legend"><span class="t">{{ h.legend_task }}</span><span class="m">{{ h.legend_med }}</span></div>
+  </section>
+
+  <div class="split">
+    <!-- LEFT: the document with the frames -->
+    <div class="doc" id="doc">
+      {% if scanned %}
+        <svg viewBox="{{ view.x }} {{ view.y }} {{ view.w }} {{ view.h }}" role="img" aria-label="{{ h.s1 }}">
+          <image href="{{ photo_url }}" width="{{ saved.width }}" height="{{ saved.height }}"/>
+          {% for p in proofs %}{% set n = loop.index %}
+            <g class="hl task" data-item="t{{ n }}">
+              {% for b in p.boxes %}
+                <rect class="box" x="{{ b.x - 8 }}" y="{{ b.y - 6 }}" width="{{ b.w + 16 }}" height="{{ b.h + 12 }}"/>
+              {% endfor %}
+              {% if p.boxes %}<circle cx="{{ p.boxes[0].x - 30 if p.boxes[0].x > 40 else 22 }}" cy="{{ p.boxes[0].y + p.boxes[0].h / 2 }}" r="19"/>
+              <text class="tag" x="{{ p.boxes[0].x - 30 if p.boxes[0].x > 40 else 22 }}" y="{{ p.boxes[0].y + p.boxes[0].h / 2 }}">{{ n }}</text>{% endif %}
+            </g>
+          {% endfor %}
+          {% for m in meds %}{% set n = loop.index %}
+            <g class="hl med" data-item="m{{ n }}">
+              {% for b in m.boxes %}
+                <rect class="box" x="{{ b.x - 8 }}" y="{{ b.y - 6 }}" width="{{ b.w + 16 }}" height="{{ b.h + 12 }}"/>
+              {% endfor %}
+              {% if m.boxes %}<circle cx="{{ m.boxes[0].x - 30 if m.boxes[0].x > 40 else 22 }}" cy="{{ m.boxes[0].y + m.boxes[0].h / 2 }}" r="19"/>
+              <text class="tag" x="{{ m.boxes[0].x - 30 if m.boxes[0].x > 40 else 22 }}" y="{{ m.boxes[0].y + m.boxes[0].h / 2 }}">{{ n }}</text>{% endif %}
+            </g>
+          {% endfor %}
+        </svg>
+      {% else %}
+        <p class="nodoc">{{ h.no_document }}</p>
+      {% endif %}
+    </div>
+
+    <!-- RIGHT: what the app kept -->
+    <div class="list">
+      <h2>{{ h.s3 }}</h2>
+      {% for p in proofs %}
+        <button type="button" class="item task" data-item="t{{ loop.index }}">
+          <span class="num">{{ loop.index }}</span>
+          {{ task_art(art_kind(p.name), 40) }}
+          <span class="i-body">
+            <span class="i-name">{{ p.name }}</span><br>
+            <span class="i-when">{% if p.due_word %}<mark>{{ p.due_word }}</mark>{% elif p.due_text %}{{ p.due_text }}{% else %}{{ h.no_date }}{% endif %}</span><br>
+            <span class="i-quote">« {{ p.sentence_html }} »</span><br>
+            {% if p.boxes %}<span class="i-ok">✓ {% if p.score is not none %}{{ h.words_found.format(n=p.score) }}{% else %}{{ h.in_report }}{% endif %}</span>
+            {% elif scanned %}<span class="i-miss">{{ h.not_on_page }}</span>{% endif %}
+          </span>
+        </button>
+      {% endfor %}
+
+      <h2>{{ h.meds_title }}</h2>
+      {% for m in meds %}
+        <button type="button" class="item med" data-item="m{{ loop.index }}">
+          <span class="num">{{ loop.index }}</span>
+          <span class="i-body"><span class="i-name">{{ m.name }}</span><br><span class="i-when">{{ m.dosage or "" }}</span></span>
+        </button>
+      {% endfor %}
+    </div>
+  </div>
+
+<script>
+// Tap an item: its passage lights up on the document (and the others fade). Tap again: everything comes back.
+(function () {
+  const doc = document.getElementById("doc");
+  let current = null;
+  document.querySelectorAll(".item").forEach((item) => item.onclick = () => {
+    const id = item.dataset.item, same = current === id;
+    current = same ? null : id;
+    document.querySelectorAll(".item").forEach((x) => x.classList.toggle("on", x.dataset.item === current));
+    document.querySelectorAll(".hl").forEach((g) => g.classList.toggle("on", g.dataset.item === current));
+    doc.classList.toggle("focus", !!current);
+    const target = document.querySelector(`.hl[data-item="${id}"] rect`);
+    if (current && target && window.innerWidth <= 860) doc.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+})();
+</script>
+{% endblock %}

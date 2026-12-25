@@ -1,0 +1,14 @@
+datasets    # to download PARHAF from Hugging Face (download_parhaf.py)
+flask       # the patient app (app.py)
+pydicom     # optional: preview of MRI / X-ray images (DICOM) for the doctor
+numpy       # used by pydicom for the preview
+pillow      # used to save the preview as a PNG picture
+# The AI model runs with Ollama (install it from ollama.com), no Python library needed.
+pdfplumber     # "Import my report": reads the text inside the PDF of Mon espace santé
+pypdfium2      # "Import my report": draws the PDF pages as an image (to show the proofs)
+reportlab      # makes the document of the demo patient with the dates of this year (make_demo_pdf.py)
+pytesseract    # only for the photo of a paper report (second way): reads the text of the photo. ALSO install the Tesseract program
+               # with French: Windows -> https://github.com/UB-Mannheim/tesseract/wiki (tick "French")
+opencv-python  # "Scan my report": makes the photo easier to read (optional)
+mcp            # optional: mcp_server.py (the official sources as tools for an AI assistant)
+           # mcp is also used by the map: mcp_datagouv.py talks to the official data.gouv.fr MCP server

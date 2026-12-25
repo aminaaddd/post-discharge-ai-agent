@@ -1,0 +1,5 @@
+{
+  "defaultProvider": "ollama",
+  "defaultModel": "qwen2.5:7b",
+  "defaultTools": []
+}

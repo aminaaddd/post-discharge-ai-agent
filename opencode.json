@@ -1,0 +1,75 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "ollama": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Ollama (sur cet ordinateur)",
+      "options": { "baseURL": "http://localhost:11434/v1" },
+      "models": {
+        "qwen2.5:7b": { "name": "Qwen 2.5 7B", "tool_call": true },
+        "qwen3:8b": { "name": "Qwen 3 8B", "tool_call": true }
+      }
+    }
+  },
+  "model": "ollama/qwen2.5:7b",
+  "mcp": {
+    "suivi": {
+      "type": "local",
+      "command": ["python", "mcp_suivi.py"],
+      "enabled": true
+    },
+    "sources": {
+      "type": "local",
+      "command": ["python", "mcp_server.py"],
+      "enabled": true
+    },
+    "datagouv": {
+      "type": "remote",
+      "url": "https://mcp.data.gouv.fr/mcp",
+      "enabled": true
+    }
+  },
+  "agent": {
+    "coordinateur": {
+      "description": "Daily round of the follow-up: reads the facts, asks the checker, proposes actions from the closed list.",
+      "mode": "primary",
+      "model": "ollama/qwen2.5:7b",
+      "temperature": 0,
+      "prompt": "{file:./harness/coordinateur.md}",
+      "tools": {
+        "*": false,
+        "suivi_*": true,
+        "sources_*": true,
+        "task": true
+      },
+      "permission": { "edit": "deny", "bash": "deny", "webfetch": "deny" }
+    },
+    "verificateur": {
+      "description": "Independent checker: checks ONE proposed action against the facts and the proof in the report. Answers OK or NO.",
+      "mode": "subagent",
+      "model": "ollama/qwen2.5:7b",
+      "temperature": 0,
+      "prompt": "{file:./harness/verificateur.md}",
+      "tools": {
+        "*": false,
+        "suivi_faits": true,
+        "suivi_preuve": true,
+        "suivi_journal": true
+      },
+      "permission": { "edit": "deny", "bash": "deny", "webfetch": "deny" }
+    },
+    "sources": {
+      "description": "Finds OFFICIAL information (numbers, places, medicine pages) with the official MCP servers. Never invents.",
+      "mode": "subagent",
+      "model": "ollama/qwen2.5:7b",
+      "temperature": 0,
+      "prompt": "{file:./harness/sources.md}",
+      "tools": {
+        "*": false,
+        "sources_*": true,
+        "datagouv_*": true
+      },
+      "permission": { "edit": "deny", "bash": "deny", "webfetch": "deny" }
+    }
+  }
+}

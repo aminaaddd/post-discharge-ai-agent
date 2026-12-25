@@ -1,0 +1,228 @@
+{
+  "_about": "Knowledge base of the project. These rules are written by PEOPLE, not by the AI. checks.py reads this file. You can change the numbers and the messages here without touching the Python code.",
+  "_warning": "The medical rules in 'expected_followups' are EXAMPLES for a student project. A doctor must check them before any real use. The system never creates a task from these rules: it only asks a doctor to verify.",
+  "reminders": {
+    "_about": "For each task type: when to remind the patient (days BEFORE the date), after how many days a task not done is LATE, and who gets the late alert.",
+    "appointment": {
+      "remind_days_before": [
+        7,
+        1
+      ],
+      "late_after_days": 2,
+      "alert": "hospital"
+    },
+    "test": {
+      "remind_days_before": [
+        3,
+        1
+      ],
+      "late_after_days": 3,
+      "alert": "family_doctor"
+    },
+    "pending_result": {
+      "remind_days_before": [],
+      "late_after_days": 7,
+      "alert": "family_doctor"
+    },
+    "home_care": {
+      "remind_days_before": [
+        1
+      ],
+      "late_after_days": 1,
+      "alert": "hospital"
+    },
+    "monitoring": {
+      "remind_days_before": [
+        1
+      ],
+      "late_after_days": 7,
+      "alert": "family_doctor"
+    }
+  },
+  "tasks_without_date": {
+    "_about": "Some tasks have no date ('Contrôle des FDRCV'). First the DOCTOR must say what to do and when (alert 'to clarify'). If the doctor validated it without a date, we ask the patient X days after discharge, and alert the doctor after Y days if the patient did not answer after Z days.",
+    "ask_patient_after_days": 7,
+    "alert_after_days": 21,
+    "wait_after_question_days": 7,
+    "alert": "family_doctor"
+  },
+  "follow_up_kinds": {
+    "_about": "How to follow a 'monitoring' task, found with words of the task. Written by PEOPLE, to be checked by a doctor. The first list that matches wins. No match = 'general' (followed by the doctor).",
+    "_kinds": "blood_test = the patient sends the lab result ; weight / blood_pressure = the patient types the value in 'Today' ; symptoms = followed with the doctor ; general = followed by the doctor at the consultation",
+    "blood_test": [
+      "fonction rénale",
+      "fonction renale",
+      "créatinine",
+      "creatinine",
+      "ionogramme",
+      "kaliémie",
+      "anémie",
+      "anemie",
+      "nfs",
+      "hémoglobine",
+      "tsh",
+      "thyroïd",
+      "inr",
+      "bilan hépatique",
+      "transaminases",
+      "bilan lipidique",
+      "ldl",
+      "cholestérol",
+      "glycémie à jeun",
+      "hba1c",
+      "prise de sang",
+      "bilan biologique",
+      "bilan sanguin",
+      "biologie",
+      "blood test",
+      "kidney",
+      "liver"
+    ],
+    "weight": [
+      "poids",
+      "pesée",
+      "weight"
+    ],
+    "blood_pressure": [
+      "tension",
+      "pression artérielle",
+      "blood pressure"
+    ],
+    "symptoms": [
+      "essoufflement",
+      "dyspnée",
+      "œdème",
+      "oedème",
+      "douleur thoracique",
+      "fièvre",
+      "signes d'alerte",
+      "symptôme",
+      "breathless",
+      "swelling"
+    ]
+  },
+  "agent": {
+    "_about": "Settings of the coordinator agent (agent.py).",
+    "date_soon_days": 3,
+    "result_missing_after_days": 3,
+    "doctor_silent_after_days": 2,
+    "same_action_again_after_days": 7,
+    "problem_words": [
+      "pas réussi",
+      "pas pu",
+      "n'arrive pas",
+      "impossible",
+      "pas de rendez-vous",
+      "pas de rdv",
+      "problème",
+      "complet",
+      "pas de place",
+      "oublié",
+      "can't",
+      "cannot",
+      "no appointment",
+      "problem"
+    ]
+  },
+  "results": {
+    "_about": "A result file (report, MRI, X-ray...) sent by the patient must be READ by a doctor. If nobody presses 'Read' after X days, the doctor is alerted.",
+    "alert_if_not_read_after_days": 3,
+    "alert": "family_doctor"
+  },
+  "messages": {
+    "_about": "Message templates. The words in {braces} are replaced by the real values.",
+    "reminder": "Bonjour {first_name}, rappel : {description} prévu(e) le {due_date}. Répondez FAIT quand c'est fait.",
+    "ask_patient": "Bonjour {first_name}, avez-vous pu organiser : {description} ? Répondez FAIT quand c'est fait.",
+    "late": "Tâche en retard pour {first_name} {last_name} ({patient_id}) : {description}, prévue le {due_date}, pas encore confirmée.",
+    "to_clarify": "À préciser pour {first_name} {last_name} ({patient_id}) : {description}. Le compte rendu ne dit pas quand ou comment. Merci de compléter sur votre page.",
+    "result_unread": "Résultat pas encore lu pour {first_name} {last_name} ({patient_id}) : {description}, envoyé le {uploaded}.",
+    "no_date_late": "Tâche sans date toujours pas confirmée pour {first_name} {last_name} ({patient_id}) : {description} (sortie le {discharge_date}).",
+    "missing_followup_in_report": "À vérifier par un médecin : {rule}. Le compte rendu parle de « {found_word} », mais l'IA n'en a pas fait une tâche.",
+    "missing_followup_not_in_report": "À vérifier par un médecin : {rule}. Aucun contrôle de ce type n'est écrit dans le compte rendu."
+  },
+  "expected_followups": [
+    {
+      "rule": "Statine nouvelle ou modifiée : un contrôle biologique (bilan hépatique ou lipidique) est souvent prévu",
+      "medicines": [
+        "atorvastatine",
+        "rosuvastatine",
+        "simvastatine",
+        "pravastatine",
+        "fluvastatine",
+        "tahor",
+        "crestor"
+      ],
+      "categories": [
+        "new",
+        "modified"
+      ],
+      "check_words": [
+        "bilan hépatique",
+        "transaminases",
+        "asat",
+        "alat",
+        "bilan lipidique",
+        "ldl",
+        "cholestérol"
+      ]
+    },
+    {
+      "rule": "Amiodarone nouvelle : un contrôle de la thyroïde (TSH) est souvent prévu",
+      "medicines": [
+        "amiodarone",
+        "cordarone"
+      ],
+      "categories": [
+        "new"
+      ],
+      "check_words": [
+        "tsh",
+        "thyroïde",
+        "thyroidien",
+        "thyroïdien"
+      ]
+    },
+    {
+      "rule": "Diurétique nouveau ou modifié : un contrôle du ionogramme / de la fonction rénale est souvent prévu",
+      "medicines": [
+        "furosémide",
+        "furosemide",
+        "lasilix",
+        "bumétanide",
+        "burinex",
+        "spironolactone",
+        "aldactone",
+        "hydrochlorothiazide"
+      ],
+      "categories": [
+        "new",
+        "modified"
+      ],
+      "check_words": [
+        "ionogramme",
+        "kaliémie",
+        "créatinine",
+        "fonction rénale",
+        "bilan rénal"
+      ]
+    },
+    {
+      "rule": "Anticoagulant AVK nouveau : un contrôle de l'INR est souvent prévu",
+      "medicines": [
+        "warfarine",
+        "coumadine",
+        "fluindione",
+        "previscan",
+        "acénocoumarol",
+        "sintrom"
+      ],
+      "categories": [
+        "new",
+        "modified"
+      ],
+      "check_words": [
+        "inr"
+      ]
+    }
+  ]
+}

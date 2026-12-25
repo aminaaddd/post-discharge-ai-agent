@@ -1,0 +1,536 @@
+{% extends "base.html" %}
+{#
+  "Scan my report": 3 steps on one page.
+    1. Photo : the camera video + a green frame around the sheet, found LIVE by OpenCV (in the browser).
+               When the sheet does not move for ~1 second, the photo is taken and straightened.
+    2. Reading : the server reads the text (Tesseract) and sends the parts of the report:
+               the frames are drawn on the photo (medicines in blue, things to do in yellow).
+               Meanwhile the local AI looks for the tasks (1 to 3 minutes).
+    3. My tasks : the tasks appear like in the app. Tap a task: its sentence lights up on the photo.
+               The patient unticks what is wrong, then "Create my follow-up".
+#}
+
+{% block style %}
+<style>
+  main, .topbar { max-width: 1040px; }
+  .lead { color: var(--muted); margin-bottom: 18px; }
+
+  /* ---------- the 3 steps ---------- */
+  .steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 6px 0 22px; counter-reset: step; }
+  .steps li { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--muted); font-weight: 700; }
+  .steps li::before { counter-increment: step; content: counter(step); flex: 0 0 28px; height: 28px; border-radius: 999px;
+                      display: flex; align-items: center; justify-content: center; background: var(--white); border: 2px solid var(--line); }
+  .steps li::after { content: ""; flex: 1; height: 2px; background: var(--line); }
+  .steps li:last-child::after { display: none; }
+  .steps li.on { color: var(--ink); } .steps li.on::before { border-color: var(--go); color: var(--go); }
+  .steps li.done::before { content: "✓"; background: var(--go); border-color: var(--go); color: var(--white); }
+
+  /* ---------- step 1: the camera ---------- */
+  .viewer { position: relative; background: #0f2329; border-radius: 22px; overflow: hidden; aspect-ratio: 3 / 4;
+            max-height: 70vh; margin: 0 auto; display: flex; align-items: center; justify-content: center; }
+  .viewer video, .viewer canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .viewer .placeholder { color: #9fb8b0; text-align: center; padding: 24px; max-width: 320px; }
+  .viewer .placeholder svg { width: 64px; height: 64px; stroke: #9fb8b0; fill: none; stroke-width: 1.5; margin-bottom: 10px; }
+  .hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(15, 35, 41, 0.82);
+          color: var(--white); border-radius: 999px; padding: 8px 18px; font-weight: 700; font-size: 16px; white-space: nowrap;
+          display: flex; gap: 10px; align-items: center; }
+  .hint .bar { width: 64px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.25); overflow: hidden; }
+  .hint .bar i { display: block; height: 100%; width: 0; background: #7fe0b5; transition: width .12s linear; }
+  .hint.found { background: rgba(30, 107, 85, 0.92); }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 16px 0 8px; }
+  .file-label { margin: 0; font-weight: 700; color: var(--go); border: 2px solid var(--go); border-radius: 12px;
+                padding: 10px 18px; background: var(--white); cursor: pointer; }
+  .file-label input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .file-label:focus-within { outline: 3px solid var(--go); outline-offset: 2px; }
+  button.link { background: none; color: var(--go); text-decoration: underline; padding: 10px 8px; font-weight: 700; }
+  .privacy { text-align: center; font-size: 14px; color: var(--muted); }
+  .error { background: var(--late-soft); color: var(--late); font-weight: 700; border-radius: 12px; padding: 12px 16px; margin: 12px 0; }
+
+  /* ---------- step 2 and 3: the photo with the frames ---------- */
+  .work { display: grid; gap: 28px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) { .work.two { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); } .work.two .paper-col { position: sticky; top: 16px; align-self: start; } }
+  .paper { position: relative; border-radius: 14px; overflow: hidden; background: var(--white);
+           box-shadow: 0 1px 2px rgba(23,50,58,.08), 0 12px 32px rgba(23,50,58,.12); }
+  .paper img { display: block; width: 100%; height: auto; }
+  .paper svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .sweep { position: absolute; left: 0; right: 0; height: 90px; top: -90px; pointer-events: none;
+           background: linear-gradient(180deg, rgba(127,224,181,0) 0%, rgba(127,224,181,.35) 85%, #1e6b55 100%); }
+  .sweep.on { animation: sweep 1.6s ease-in-out infinite; }
+  @keyframes sweep { from { top: -90px; } to { top: 100%; } }
+
+  .zone rect { fill-opacity: .10; stroke-width: 5; stroke-dasharray: var(--len); stroke-dashoffset: var(--len);
+               animation: draw .9s ease-out forwards; animation-delay: var(--delay); rx: 10; }
+  .zone.medicines rect { fill: #2457a6; stroke: #2457a6; }
+  .zone.follow_up rect { fill: #e0a800; stroke: #c98a00; }
+  .zone.patient rect { fill: #55686e; stroke: #55686e; }
+  .zone text { font: 700 28px "Atkinson Hyperlegible", system-ui, sans-serif; fill: var(--white); opacity: 0;
+               animation: appear .3s ease-out forwards; animation-delay: calc(var(--delay) + .6s); }
+  .zone rect.tag-bg { fill-opacity: 1; stroke: none; stroke-dasharray: none; opacity: 0; animation: appear .3s ease-out forwards; animation-delay: calc(var(--delay) + .6s); }
+  .zone.medicines .tag-bg { fill: #2457a6; } .zone.follow_up .tag-bg { fill: #c98a00; } .zone.patient .tag-bg { fill: #55686e; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes appear { to { opacity: 1; } }
+  .hl rect { fill: #7fe0b5; fill-opacity: .45; stroke: #1e6b55; stroke-width: 4; rx: 6; animation: pulse 1.4s ease-in-out 2; }
+  @keyframes pulse { 50% { fill-opacity: .15; } }
+
+  .legend { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; }
+  .legend span { font-size: 14px; font-weight: 700; border-radius: 999px; padding: 3px 12px; color: var(--white); opacity: 0; animation: appear .4s forwards; }
+  .legend .medicines { background: #2457a6; } .legend .follow_up { background: #c98a00; } .legend .patient { background: #55686e; }
+
+  .thinking { display: flex; gap: 14px; align-items: center; background: var(--white); border: 1px solid var(--line);
+              border-radius: 16px; padding: 16px; margin-top: 16px; }
+  .spinner { flex: 0 0 34px; height: 34px; border-radius: 999px; border: 4px solid var(--go-soft); border-top-color: var(--go);
+             animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .thinking .t1 { font-weight: 700; } .thinking .t2 { font-size: 15px; color: var(--muted); }
+  .clock { white-space: nowrap; margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 700; }
+
+  /* ---------- step 3: the tasks (the same look as "To do") ---------- */
+  .stay { background: var(--white); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+  .stay .who { font-weight: 700; font-size: 20px; }
+  .stay .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .stay input[type=date] { width: auto; }
+  .plan { list-style: none; padding: 0; margin: 0; }
+  .plan > li { display: flex; gap: 14px; align-items: flex-start; padding: 14px 12px; border-bottom: 1px solid var(--line);
+               border-radius: 12px; cursor: pointer; opacity: 0; transform: translateY(6px); animation: rise .35s ease-out forwards; }
+  .plan > li:hover, .plan > li.active { background: var(--white); }
+  .plan > li.off { opacity: .55 !important; } .plan > li.off .item-title { text-decoration: line-through; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  .mini-leaf { flex: 0 0 52px; text-align: center; border: 2px solid var(--go); border-radius: 10px; overflow: hidden; background: var(--white); }
+  .mini-leaf .m { background: var(--go); color: var(--white); font-size: 11px; font-weight: 700; padding: 2px 0; }
+  .mini-leaf .d { font-size: 22px; font-weight: 700; line-height: 1.3; }
+  .mini-leaf.nodate { border-color: var(--line); } .mini-leaf.nodate .m { background: var(--line); } .mini-leaf.nodate .d { color: var(--muted); }
+  .mini-leaf.late { border-color: var(--late); } .mini-leaf.late .m { background: var(--late); }
+  .body { flex: 1; min-width: 0; }
+  .kind { font-size: 14px; color: var(--muted); }
+  .item-title { font-weight: 700; font-size: 18px; line-height: 1.3; }
+  .when { color: var(--muted); }
+  .proof { display: none; margin-top: 8px; font-size: 15px; background: var(--go-soft); border-radius: 10px; padding: 8px 10px; }
+  .plan > li.active .proof { display: block; }
+  .keep { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; color: var(--muted); margin: 0; font-weight: 700; }
+  .keep input { width: 26px; height: 26px; accent-color: var(--go); }
+  .meds { display: flex; flex-wrap: wrap; gap: 8px; }
+  .med { background: var(--white); border: 2px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+  .med b { display: block; } .med small { color: var(--muted); }
+  .med .new { font-size: 13px; font-weight: 700; color: var(--go); }
+  .note { font-size: 15px; color: var(--muted); }
+  .create { width: 100%; margin-top: 22px; font-size: 19px; padding: 16px; }
+  /* The PDF box: the main way */
+  .drop { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; cursor: pointer;
+          background: var(--white); border: 3px dashed #b9c6da; border-radius: 26px; padding: 30px 20px; margin: 6px 0 4px; }
+  .drop:hover, .drop.over { border-color: var(--night); background: #fffbe0; }
+  .drop:focus-within { outline: 3px solid #2f6fe0; outline-offset: 2px; }
+  .drop svg { width: 72px; height: 72px; }
+  .drop b { font-size: 21px; }
+  .drop span { color: var(--muted); font-size: 16px; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .actions.center { justify-content: center; }
+  details.paper { margin-top: 18px; background: var(--white); border-radius: 22px; padding: 6px 16px; }
+  details.paper summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
+  details.paper[open] { padding-bottom: 16px; }
+</style>
+{% endblock %}
+
+{% block topbar_left %}<a href="{{ url_for('home', lang=lang, today=today) }}">← {{ t.home_word }}</a>{% endblock %}
+
+{% block content %}
+  <h1>{{ s.title }}</h1>
+  <ol class="steps" id="steps">
+    <li class="on">{{ s.step_photo }}</li><li>{{ s.step_read }}</li><li>{{ s.step_tasks }}</li>
+  </ol>
+
+  <!-- ================= STEP 1: the document =================
+       Most reports are now in Mon espace santé, as a PDF: that is the main way.
+       The camera is only a second way, for a patient who has only the paper. -->
+  <section id="stage-photo">
+    <label class="drop" id="drop">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 4h17l9 9v29a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#fff" stroke="#142a4c" stroke-width="2.5" stroke-linejoin="round"/><path d="M29 4v9h9" fill="none" stroke="#142a4c" stroke-width="2.5" stroke-linejoin="round"/><rect x="15" y="22" width="18" height="4" rx="2" fill="#ffe45c"/><rect x="15" y="30" width="14" height="3" rx="1.5" fill="#cfdcf2"/><rect x="15" y="36" width="16" height="3" rx="1.5" fill="#cfdcf2"/></svg>
+      <b>{{ s.pdf_choose }}</b>
+      <span>{{ s.pdf_help }}</span>
+      <input type="file" id="pdf" accept="application/pdf,.pdf">
+    </label>
+    <div class="actions center"><button type="button" class="link" id="demo">{{ s.demo }}</button></div>
+
+    <details class="paper" id="paper">
+      <summary>📷 {{ s.paper_title }}</summary>
+      <p class="lead">{{ s.intro }}</p>
+      <div class="viewer" id="viewer">
+        <div class="placeholder" id="placeholder">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg>
+        </div>
+        <video id="video" playsinline muted hidden></video>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+        <div class="hint" id="hint" hidden><span id="hint-text">{{ s.searching }}</span><span class="bar"><i id="hold"></i></span></div>
+      </div>
+      <div class="actions">
+        <button type="button" id="start">{{ s.start_camera }}</button>
+        <button type="button" id="snap" class="quiet" hidden>{{ s.capture }}</button>
+        <label class="file-label">{{ s.use_photo }}<input type="file" id="file" accept="image/*" capture="environment"></label>
+      </div>
+    </details>
+    <p class="error" id="error" role="alert" hidden></p>
+    <p class="privacy">{{ s.privacy }}</p>
+  </section>
+
+  <!-- ================= STEPS 2 and 3: the photo with the frames, then the tasks ================= -->
+  <section id="stage-work" hidden>
+    <div class="work" id="work">
+      <div class="paper-col">
+        <div class="paper" id="paper">
+          <img id="photo" alt="">
+          <svg id="frames" aria-hidden="true"></svg>
+          <div class="sweep" id="sweep"></div>
+        </div>
+        <div class="legend" id="legend"></div>
+      </div>
+
+      <div id="right">
+        <div class="thinking" id="reading"><span class="spinner"></span><div><div class="t1">{{ s.reading }}</div></div></div>
+        <div class="thinking" id="thinking" hidden>
+          <span class="spinner"></span>
+          <div><div class="t1">{{ s.thinking }}</div><div class="t2">{{ s.thinking_note }}</div></div>
+          <span class="clock" id="clock">0 {{ s.seconds }}</span>
+        </div>
+
+        <form method="post" id="save" hidden>
+          <input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="today" value="{{ today }}">
+          <div class="stay">
+            <div class="who" id="who"></div>
+            <div class="muted" id="where"></div>
+            <div class="row">
+              <label for="discharge" style="margin:0">{{ s.discharge }}</label>
+              <input type="date" id="discharge" name="discharge_date">
+              <span class="note" id="discharge-note"></span>
+            </div>
+          </div>
+          <p class="error" id="warning" hidden></p>
+
+          <h2>{{ s.found_tasks }}</h2>
+          <p class="note">{{ s.found_tasks_help }}</p>
+          <ul class="plan" id="tasks"></ul>
+          <p class="note" id="rejected" hidden></p>
+
+          <h2>{{ s.found_medicines }}</h2>
+          <div class="meds" id="meds"></div>
+
+          <button type="submit" class="create" id="create">{{ s.create }}</button>
+          <p style="text-align:center"><a href="{{ url_for('scan_page', lang=lang, today=today) }}">{{ s.retry }}</a></p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <canvas id="work-canvas" hidden></canvas>
+{% endblock %}
+
+{% block bottom %}
+<!-- OpenCV.js (Apache 2.0 licence): finds the sheet in the video, in the browser. Big file: it loads in the background. -->
+<script async src="{{ url_for('static', filename='vendor/opencv.js') }}" onload="openCvLoaded()"></script>
+<script>
+"use strict";
+const S = {{ s|tojson }};
+const LANG = {{ lang|tojson }}, TODAY = {{ today|tojson }};
+const URLS = { photo: {{ url_for('scan_photo')|tojson }}, status: "/scan/ID/status", save: "/scan/ID/save" };
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------------
+// OpenCV: ready or not? (the camera works without it: then no green frame, just "Take the photo")
+// ------------------------------------------------------------------
+let cvReady = false;
+async function openCvLoaded() {
+  try {
+    if (window.cv instanceof Promise) window.cv = await window.cv;
+    if (!cv.Mat) await new Promise((ok) => { cv.onRuntimeInitialized = ok; });
+    cvReady = true;
+  } catch (e) { console.warn("OpenCV not ready", e); }
+}
+
+function showError(text) { const e = $("error"); e.textContent = text; e.hidden = false; }
+function setStep(n) {
+  [...$("steps").children].forEach((li, i) => { li.className = i < n ? "done" : (i === n ? "on" : ""); });
+}
+
+// ------------------------------------------------------------------
+// STEP 1. The camera and the LIVE detection of the sheet
+// ------------------------------------------------------------------
+const video = $("video"), overlay = $("overlay");
+let stream = null, lastQuad = null, stableFrames = 0, running = false;
+const STABLE_NEEDED = 9;            // about 1 second without moving
+
+$("start").onclick = async () => {
+  $("error").hidden = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+  } catch (e) { showError(S.no_camera); return; }
+  video.srcObject = stream; video.hidden = false; await video.play();
+  $("placeholder").hidden = true; $("start").hidden = true; $("snap").hidden = false; $("hint").hidden = false;
+  running = true; detectLoop();
+};
+$("snap").onclick = () => capture(lastQuad);
+
+// Find the biggest shape with 4 corners in a small copy of the frame: that is the sheet.
+function findSheet(source, width, height) {
+  if (!cvReady) return null;
+  const small = 480 / Math.max(width, height);
+  const c = $("work-canvas"); c.width = Math.round(width * small); c.height = Math.round(height * small);
+  c.getContext("2d").drawImage(source, 0, 0, c.width, c.height);
+  const src = cv.imread(c), gray = new cv.Mat(), edges = new cv.Mat(), contours = new cv.MatVector(), h = new cv.Mat();
+  let best = null;
+  try {
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+    cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
+    cv.Canny(gray, edges, 40, 120);
+    cv.dilate(edges, edges, cv.Mat.ones(3, 3, cv.CV_8U));
+    cv.findContours(edges, contours, h, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+    let bestArea = c.width * c.height * 0.18;                     // the sheet must be big enough
+    for (let i = 0; i < contours.size(); i++) {
+      const cnt = contours.get(i), approx = new cv.Mat();
+      cv.approxPolyDP(cnt, approx, 0.02 * cv.arcLength(cnt, true), true);
+      const area = cv.contourArea(approx);
+      if (approx.rows === 4 && area > bestArea && cv.isContourConvex(approx)) {
+        bestArea = area;
+        best = [0, 1, 2, 3].map((k) => ({ x: approx.data32S[k * 2] / small, y: approx.data32S[k * 2 + 1] / small }));
+      }
+      approx.delete(); cnt.delete();
+    }
+  } finally { src.delete(); gray.delete(); edges.delete(); contours.delete(); h.delete(); }
+  return best ? orderCorners(best) : null;
+}
+
+// top-left, top-right, bottom-right, bottom-left
+function orderCorners(p) {
+  const bySum = [...p].sort((a, b) => (a.x + a.y) - (b.x + b.y));
+  const byDiff = [...p].sort((a, b) => (a.y - a.x) - (b.y - b.x));
+  return [bySum[0], byDiff[0], bySum[3], byDiff[3]];
+}
+
+function drawQuad(quad) {
+  const w = video.videoWidth, hgt = video.videoHeight;
+  overlay.width = w; overlay.height = hgt;
+  const g = overlay.getContext("2d"); g.clearRect(0, 0, w, hgt);
+  if (!quad) return;
+  const found = stableFrames > 2;
+  g.lineWidth = Math.max(4, w / 160); g.lineJoin = "round";
+  g.strokeStyle = found ? "#7fe0b5" : "rgba(255,255,255,.85)"; g.fillStyle = found ? "rgba(127,224,181,.18)" : "rgba(255,255,255,.08)";
+  g.beginPath(); quad.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.closePath(); g.fill(); g.stroke();
+  const L = w / 22;                                               // corner brackets, like a scanner
+  g.lineWidth = Math.max(7, w / 90); g.strokeStyle = found ? "#7fe0b5" : "#ffffff";
+  quad.forEach((p, i) => {
+    const a = quad[(i + 1) % 4], b = quad[(i + 3) % 4];
+    const da = Math.hypot(a.x - p.x, a.y - p.y), db = Math.hypot(b.x - p.x, b.y - p.y);
+    g.beginPath(); g.moveTo(p.x + (a.x - p.x) * L / da, p.y + (a.y - p.y) * L / da); g.lineTo(p.x, p.y);
+    g.lineTo(p.x + (b.x - p.x) * L / db, p.y + (b.y - p.y) * L / db); g.stroke();
+  });
+}
+
+function moved(a, b) {
+  if (!a || !b) return Infinity;
+  const size = Math.max(video.videoWidth, video.videoHeight);
+  return Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y))) / size;
+}
+
+let lastTime = 0;
+function detectLoop(time = 0) {
+  if (!running) return;
+  if (time - lastTime > 110 && video.videoWidth) {               // about 9 times per second
+    lastTime = time;
+    const quad = findSheet(video, video.videoWidth, video.videoHeight);
+    stableFrames = quad && moved(quad, lastQuad) < 0.02 ? stableFrames + 1 : 0;
+    lastQuad = quad;
+    drawQuad(quad);
+    const found = stableFrames > 2;
+    $("hint").classList.toggle("found", found);
+    $("hint-text").textContent = found ? S.found : S.searching;
+    $("hold").style.width = Math.min(100, stableFrames / STABLE_NEEDED * 100) + "%";
+    if (stableFrames >= STABLE_NEEDED) { capture(quad); return; }
+  }
+  requestAnimationFrame(detectLoop);
+}
+
+// Take the photo, and STRAIGHTEN the sheet (like a scanner): an A4 page of 1240 x 1754 pixels.
+function straighten(source, width, height, quad) {
+  const out = document.createElement("canvas");
+  if (!quad || !cvReady) {                                         // no sheet found: the photo as it is
+    out.width = width; out.height = height; out.getContext("2d").drawImage(source, 0, 0, width, height); return out;
+  }
+  const full = document.createElement("canvas"); full.width = width; full.height = height;
+  full.getContext("2d").drawImage(source, 0, 0, width, height);
+  const W = 1240, H = 1754;
+  const src = cv.imread(full), dst = new cv.Mat();
+  const from = cv.matFromArray(4, 1, cv.CV_32FC2, quad.flatMap((p) => [p.x, p.y]));
+  const to = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, W, 0, W, H, 0, H]);
+  const M = cv.getPerspectiveTransform(from, to);
+  cv.warpPerspective(src, dst, M, new cv.Size(W, H), cv.INTER_LINEAR, cv.BORDER_REPLICATE);
+  out.width = W; out.height = H; cv.imshow(out, dst);
+  src.delete(); dst.delete(); from.delete(); to.delete(); M.delete();
+  return out;
+}
+
+function capture(quad) {
+  running = false;
+  const page = straighten(video, video.videoWidth, video.videoHeight, quad);
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  page.toBlob((blob) => send(blob), "image/jpeg", 0.92);
+}
+
+// A photo chosen in the phone: we look for the sheet in it too, and straighten it.
+$("file").onchange = () => {
+  const f = $("file").files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    const quad = findSheet(img, img.naturalWidth, img.naturalHeight);
+    straighten(img, img.naturalWidth, img.naturalHeight, quad).toBlob((blob) => send(blob), "image/jpeg", 0.92);
+  };
+  img.onerror = () => showError(S.error_photo);
+  img.src = URL.createObjectURL(f);
+};
+$("demo").onclick = () => send(null, "pdf");
+
+// The PDF of Mon espace santé: chosen, or dropped on the box
+$("pdf").onchange = () => { const f = $("pdf").files[0]; if (f) send(null, "file", f); };
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over");
+                       const f = e.dataTransfer.files[0]; if (f) send(null, "file", f); };
+
+// ------------------------------------------------------------------
+// STEP 2. Send the photo, draw the frames, wait for the AI
+// ------------------------------------------------------------------
+async function send(blob, kind, pdfFile) {
+  const form = new FormData();
+  if (blob) form.append("photo", blob, "scan.jpg");
+  else if (kind === "file") form.append("document", pdfFile, "document.pdf");
+  else form.append("demo", kind || "1");
+  $("stage-photo").hidden = true; $("stage-work").hidden = false; setStep(1);
+  $("sweep").classList.add("on");
+  if (blob) $("photo").src = URL.createObjectURL(blob);
+  let answer;
+  try {
+    const r = await fetch(URLS.photo, { method: "POST", body: form });
+    answer = await r.json();
+    if (!r.ok) throw answer;
+  } catch (e) {
+    $("stage-work").hidden = true; $("stage-photo").hidden = false; setStep(0);
+    showError({ ocr: S.error_ocr, no_text: S.error_no_text, not_a_photo: S.error_photo, not_a_pdf: S.error_pdf }[e && e.error] || S.error_ocr);
+    return;
+  }
+  $("photo").src = answer.photo_url;
+  await new Promise((ok) => { if ($("photo").complete) ok(); else $("photo").onload = ok; });
+  $("sweep").classList.remove("on");
+  $("reading").hidden = true;
+  drawZones(answer);
+  window.SCAN = answer;
+  $("thinking").hidden = false;
+  poll(answer.scan_id);
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+function el(name, attrs, parent) { const e = document.createElementNS(SVG, name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+
+function drawZones(answer) {
+  const svg = $("frames");
+  svg.setAttribute("viewBox", `0 0 ${answer.width} ${answer.height}`);
+  svg.innerHTML = "";
+  const names = { medicines: S.zone_medicines, follow_up: S.zone_follow_up, patient: S.zone_patient };
+  const seen = [];
+  answer.zones.forEach((z, i) => {
+    const g = el("g", { class: "zone " + z.kind }, svg);
+    const len = 2 * (z.w + z.h);
+    g.style.setProperty("--len", len); g.style.setProperty("--delay", (i * 0.35) + "s");
+    el("rect", { x: z.x, y: z.y, width: z.w, height: z.h, rx: 10 }, g);
+    const label = names[z.kind] || "";
+    const tw = label.length * 17 + 28;                          // the label sits on the top-right corner
+    const tx = Math.max(z.x, Math.min(z.x + z.w, answer.width) - tw - 12), ty = Math.max(0, z.y - 21);
+    el("rect", { class: "tag-bg", x: tx, y: ty, width: tw, height: 42, rx: 21 }, g);
+    const t = el("text", { x: tx + 14, y: ty + 30 }, g); t.textContent = label;
+    if (!seen.includes(z.kind)) seen.push(z.kind);
+  });
+  $("legend").innerHTML = "";
+  seen.forEach((k, i) => { const s = document.createElement("span"); s.className = k; s.textContent = names[k];
+                           s.style.animationDelay = (i * 0.35 + 0.6) + "s"; $("legend").appendChild(s); });
+}
+
+async function poll(id) {
+  const r = await fetch(URLS.status.replace("ID", id) + `?lang=${LANG}&today=${TODAY}`);
+  const st = await r.json();
+  $("clock").textContent = (st.seconds || 0) + " " + S.seconds;
+  if (st.state === "thinking") { setTimeout(() => poll(id), 2000); return; }
+  $("thinking").hidden = true;
+  if (st.state !== "done") { showError(S.error_ocr); return; }
+  showTasks(id, st);
+}
+
+// ------------------------------------------------------------------
+// STEP 3. The tasks, like in the app. Tap a task: its sentence lights up on the photo.
+// ------------------------------------------------------------------
+function showTasks(id, st) {
+  setStep(2);
+  $("work").classList.add("two");
+  const form = $("save");
+  form.action = URLS.save.replace("ID", id);
+  form.hidden = false;
+  $("who").textContent = st.patient || "";
+  $("where").textContent = [st.department, st.doctor].filter(Boolean).join(" · ");
+  if (st.discharge_date) { $("discharge").value = st.discharge_date; $("discharge-note").textContent = "(" + S.discharge_read + ")"; }
+  else { $("discharge").required = true; $("discharge-note").textContent = S.discharge_missing; }
+  if (st.warning === "no_ai") { $("warning").textContent = S.no_ai; $("warning").hidden = false; }
+  if (st.rejected) { $("rejected").textContent = S.rejected.replace("{n}", st.rejected); $("rejected").hidden = false; }
+
+  const list = $("tasks");
+  list.innerHTML = "";
+  if (!st.tasks.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = S.no_tasks; list.appendChild(p); }
+  st.tasks.forEach((task, i) => {
+    const li = document.createElement("li");
+    li.style.animationDelay = (i * 0.12) + "s";
+    const leaf = task.due_date
+      ? `<div class="mini-leaf ${task.late ? "late" : ""}" aria-hidden="true"><div class="m"></div><div class="d"></div></div>`
+      : `<div class="mini-leaf nodate" aria-hidden="true"><div class="m">&nbsp;</div><div class="d">–</div></div>`;
+    li.innerHTML = leaf + `<div class="body"><div class="kind"></div><div class="item-title"></div><div class="when"></div>
+        <div class="proof"><strong></strong> <span></span></div></div>
+        <label class="keep"><input type="checkbox" name="keep" checked><span></span></label>`;
+    if (task.due_date) { li.querySelector(".m").textContent = task.month_word; li.querySelector(".d").textContent = task.day_number; }
+    li.querySelector(".kind").textContent = task.type_word;
+    li.querySelector(".item-title").textContent = task.name;
+    li.querySelector(".when").textContent = task.when;
+    li.querySelector(".proof strong").textContent = S.proof;
+    li.querySelector(".proof span").textContent = "« " + task.source_sentence + " »";
+    const box = li.querySelector("input"); box.value = task.index;
+    li.querySelector(".keep span").textContent = S.keep;
+    box.onchange = () => { li.classList.toggle("off", !box.checked); countKept(); };
+    box.onclick = (e) => e.stopPropagation();
+    li.onclick = () => highlight(li, task.lines);
+    list.appendChild(li);
+  });
+  countKept();
+
+  const meds = $("meds"); meds.innerHTML = "";
+  st.medicines.forEach((m) => {
+    const d = document.createElement("div"); d.className = "med";
+    d.innerHTML = "<b></b><small></small>" + (m.important ? ' <span class="new"></span>' : "");
+    d.querySelector("b").textContent = m.name; d.querySelector("small").textContent = m.how || "";
+    if (m.important) d.querySelector(".new").textContent = m.category_word;
+    meds.appendChild(d);
+  });
+}
+
+function countKept() {
+  const n = document.querySelectorAll('#tasks input[name="keep"]:checked').length;
+  $("create").textContent = S.create + (n ? " (" + n + ")" : "");
+}
+
+function highlight(li, lines) {
+  const wasActive = li.classList.contains("active");
+  document.querySelectorAll("#tasks li").forEach((x) => x.classList.remove("active"));
+  const svg = $("frames");
+  svg.querySelectorAll(".hl").forEach((x) => x.remove());
+  if (wasActive) return;                                    // a second tap closes it
+  li.classList.add("active");
+  if (!lines || !lines.length) return;
+  const g = el("g", { class: "hl" }, svg);
+  lines.forEach((i) => { const b = window.SCAN.lines[i];
+                         el("rect", { x: b.x - 8, y: b.y - 6, width: b.w + 16, height: b.h + 12, rx: 6 }, g); });
+  if (window.innerWidth < 900) $("paper").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+</script>
+{% endblock %}

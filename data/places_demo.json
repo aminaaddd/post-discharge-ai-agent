@@ -1,0 +1,175 @@
+{
+ "_about": "FICTIONAL places for the demo only. Names, addresses and phone numbers are fake (01 99 00 xx xx numbers are reserved by ARCEP for fiction). Run prepare_places.py to use the official FINESS data.",
+ "source": "Données fictives de démonstration",
+ "url": "",
+ "date": "",
+ "demo_center": {
+  "lat": 48.8414,
+  "lon": 2.3003,
+  "label": "Paris 15e (démo)"
+ },
+ "places": [
+  {
+   "id": "demo-1",
+   "kind": "lab",
+   "name": "Laboratoire d'analyses DÉMO 1 (fictif)",
+   "address": "84 rue Fictive, 75014 Paris",
+   "phone": "01 99 00 19 78",
+   "lat": 48.83083,
+   "lon": 2.26888
+  },
+  {
+   "id": "demo-2",
+   "kind": "lab",
+   "name": "Laboratoire d'analyses DÉMO 2 (fictif)",
+   "address": "117 rue Fictive, 75015 Paris",
+   "phone": "01 99 00 14 21",
+   "lat": 48.81705,
+   "lon": 2.30775
+  },
+  {
+   "id": "demo-3",
+   "kind": "lab",
+   "name": "Laboratoire d'analyses DÉMO 3 (fictif)",
+   "address": "12 rue Fictive, 75007 Paris",
+   "phone": "01 99 00 17 82",
+   "lat": 48.83742,
+   "lon": 2.26159
+  },
+  {
+   "id": "demo-4",
+   "kind": "lab",
+   "name": "Laboratoire d'analyses DÉMO 4 (fictif)",
+   "address": "81 rue Fictive, 75014 Paris",
+   "phone": "01 99 00 83 84",
+   "lat": 48.81883,
+   "lon": 2.27539
+  },
+  {
+   "id": "demo-5",
+   "kind": "lab",
+   "name": "Laboratoire d'analyses DÉMO 5 (fictif)",
+   "address": "6 rue Fictive, 75015 Paris",
+   "phone": "01 99 00 47 63",
+   "lat": 48.8352,
+   "lon": 2.34316
+  },
+  {
+   "id": "demo-6",
+   "kind": "lab",
+   "name": "Laboratoire d'analyses DÉMO 6 (fictif)",
+   "address": "40 rue Fictive, 75015 Paris",
+   "phone": "01 99 00 23 84",
+   "lat": 48.82006,
+   "lon": 2.2659
+  },
+  {
+   "id": "demo-7",
+   "kind": "imaging",
+   "name": "Centre d'imagerie DÉMO 1 (fictif)",
+   "address": "13 rue Fictive, 75014 Paris",
+   "phone": "01 99 00 82 17",
+   "lat": 48.84567,
+   "lon": 2.27221
+  },
+  {
+   "id": "demo-8",
+   "kind": "imaging",
+   "name": "Centre d'imagerie DÉMO 2 (fictif)",
+   "address": "69 rue Fictive, 75007 Paris",
+   "phone": "01 99 00 50 69",
+   "lat": 48.84854,
+   "lon": 2.29998
+  },
+  {
+   "id": "demo-9",
+   "kind": "imaging",
+   "name": "Centre d'imagerie DÉMO 3 (fictif)",
+   "address": "39 rue Fictive, 75015 Paris",
+   "phone": "01 99 00 33 99",
+   "lat": 48.84653,
+   "lon": 2.29609
+  },
+  {
+   "id": "demo-10",
+   "kind": "imaging",
+   "name": "Centre d'imagerie DÉMO 4 (fictif)",
+   "address": "39 rue Fictive, 75007 Paris",
+   "phone": "01 99 00 53 67",
+   "lat": 48.85819,
+   "lon": 2.26267
+  },
+  {
+   "id": "demo-11",
+   "kind": "hospital",
+   "name": "Hôpital DÉMO 1 (fictif)",
+   "address": "16 rue Fictive, 75007 Paris",
+   "phone": "01 99 00 31 53",
+   "lat": 48.82868,
+   "lon": 2.34352
+  },
+  {
+   "id": "demo-12",
+   "kind": "hospital",
+   "name": "Hôpital DÉMO 2 (fictif)",
+   "address": "6 rue Fictive, 75014 Paris",
+   "phone": "01 99 00 81 83",
+   "lat": 48.82052,
+   "lon": 2.29931
+  },
+  {
+   "id": "demo-13",
+   "kind": "pharmacy",
+   "name": "Pharmacie DÉMO 1 (fictif)",
+   "address": "44 rue Fictive, 75006 Paris",
+   "phone": "01 99 00 86 73",
+   "lat": 48.85875,
+   "lon": 2.32895
+  },
+  {
+   "id": "demo-14",
+   "kind": "pharmacy",
+   "name": "Pharmacie DÉMO 2 (fictif)",
+   "address": "108 rue Fictive, 75014 Paris",
+   "phone": "01 99 00 44 70",
+   "lat": 48.84619,
+   "lon": 2.29636
+  },
+  {
+   "id": "demo-15",
+   "kind": "pharmacy",
+   "name": "Pharmacie DÉMO 3 (fictif)",
+   "address": "94 rue Fictive, 75006 Paris",
+   "phone": "01 99 00 92 83",
+   "lat": 48.85322,
+   "lon": 2.26115
+  },
+  {
+   "id": "demo-16",
+   "kind": "pharmacy",
+   "name": "Pharmacie DÉMO 4 (fictif)",
+   "address": "37 rue Fictive, 75007 Paris",
+   "phone": "01 99 00 95 54",
+   "lat": 48.87099,
+   "lon": 2.32927
+  },
+  {
+   "id": "demo-17",
+   "kind": "pharmacy",
+   "name": "Pharmacie DÉMO 5 (fictif)",
+   "address": "22 rue Fictive, 75014 Paris",
+   "phone": "01 99 00 73 17",
+   "lat": 48.81275,
+   "lon": 2.29685
+  },
+  {
+   "id": "demo-18",
+   "kind": "pharmacy",
+   "name": "Pharmacie DÉMO 6 (fictif)",
+   "address": "95 rue Fictive, 75015 Paris",
+   "phone": "01 99 00 60 60",
+   "lat": 48.82449,
+   "lon": 2.28117
+  }
+ ]
+}

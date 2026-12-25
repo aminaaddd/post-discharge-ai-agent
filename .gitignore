@@ -1,0 +1,17 @@
+﻿# Never on GitHub: health data, photos, the database, the keys
+post_discharge.db
+uploads/
+scans/
+PARHAF/
+.env
+__pycache__/
+*.pyc
+data/places.json
+data/CIS_bdpm.txt
+data/finess_geo.csv
+data/finess_geo.csv.part
+data/last_round.json
+data/tournee_*.txt
+data/parhaf_loaded.json
+download/
+download
